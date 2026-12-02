@@ -1,13 +1,24 @@
 import os
 import sqlite3
 import psycopg2
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = "matrix_forge_super_secret_key"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
+
+# Master catalog of all games on Matrix Forge (easy to expand as you make more games!)
+GAME_CATALOG = {
+    "grid": {
+        "slug": "grid",
+        "short_code": "GRID // 2D",
+        "title": "GRID - The Factory Game",
+        "description": "A highly-optimized 2D logistical automation engine. Structure complex pipeline arrays and manage resource throughput loops.",
+        "download_url": "/download/grid"
+    }
+}
 
 def get_db_connection():
     if DATABASE_URL:
@@ -36,8 +47,26 @@ def init_db():
                 UNIQUE(user_username, friend_username)
             )
         """)
-        c.execute("ALTER TABLE friends ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'accepted'")
-        c.execute("UPDATE friends SET status = 'accepted' WHERE status IS NULL")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS user_games (
+                id SERIAL PRIMARY KEY,
+                username TEXT NOT NULL,
+                game_slug TEXT NOT NULL,
+                UNIQUE(username, game_slug)
+            )
+        """)
+        # Migrate any old has_paid=1 users into user_games automatically
+        c.execute("""
+            INSERT INTO user_games (username, game_slug)
+            SELECT username, 'grid' FROM users WHERE has_paid = 1
+            ON CONFLICT DO NOTHING
+        """)
+        # Auto-grant GRID license to creator account if registered
+        c.execute("""
+            INSERT INTO user_games (username, game_slug)
+            SELECT username, 'grid' FROM users WHERE username = 'hussain975696'
+            ON CONFLICT DO NOTHING
+        """)
     else:
         c.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -57,10 +86,32 @@ def init_db():
                 UNIQUE(user_username, friend_username)
             )
         """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS user_games (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                game_slug TEXT NOT NULL,
+                UNIQUE(username, game_slug)
+            )
+        """)
+        c.execute("""
+            INSERT OR IGNORE INTO user_games (username, game_slug)
+            SELECT username, 'grid' FROM users WHERE has_paid = 1 OR username = 'hussain975696'
+        """)
     conn.commit()
     conn.close()
 
 init_db()
+
+def get_user_games(target_username):
+    """Returns a list of game dicts from GAME_CATALOG owned by target_username."""
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+    c.execute(f"SELECT game_slug FROM user_games WHERE username = {p}", (target_username,))
+    slugs = [row[0] for row in c.fetchall()]
+    conn.close()
+    return [GAME_CATALOG[s] for s in slugs if s in GAME_CATALOG]
 
 @app.route("/")
 def home():
@@ -92,10 +143,8 @@ def register():
     try:
         conn = get_db_connection()
         c = conn.cursor()
-        if DATABASE_URL:
-            c.execute("INSERT INTO users (username, email, password) VALUES (%s, %s, %s)", (username, email, hashed_pw))
-        else:
-            c.execute("INSERT INTO users (username, email, password) VALUES (?, ?, ?)", (username, email, hashed_pw))
+        p = "%s" if DATABASE_URL else "?"
+        c.execute(f"INSERT INTO users (username, email, password) VALUES ({p}, {p}, {p})", (username, email, hashed_pw))
         conn.commit()
         conn.close()
         
@@ -112,10 +161,8 @@ def login():
 
     conn = get_db_connection()
     c = conn.cursor()
-    if DATABASE_URL:
-        c.execute("SELECT username, password FROM users WHERE email = %s", (email,))
-    else:
-        c.execute("SELECT username, password FROM users WHERE email = ?", (email,))
+    p = "%s" if DATABASE_URL else "?"
+    c.execute(f"SELECT username, password FROM users WHERE email = {p}", (email,))
     user = c.fetchone()
     conn.close()
 
@@ -130,6 +177,34 @@ def checkout():
     if "username" not in session:
         return redirect(url_for("signup_page"))
     return render_template("checkout.html", username=session["username"])
+
+# --- GAMES LIBRARY & PROTECTED DOWNLOAD ---
+
+@app.route("/library")
+def library_page():
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+    
+    current_user = session["username"]
+    owned = get_user_games(current_user)
+    return render_template("library.html", username=current_user, owned_games=owned)
+
+@app.route("/download/<game_slug>")
+def download_game(game_slug):
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+
+    owned_slugs = [g["slug"] for g in get_user_games(session["username"])]
+    if game_slug not in owned_slugs:
+        return redirect(url_for("checkout"))
+
+    file_path = os.path.join("private_games", f"{game_slug}_full.zip")
+    if not os.path.exists(file_path):
+        return "Full build archive is currently in development! Check back soon."
+
+    return send_from_directory("private_games", f"{game_slug}_full.zip", as_attachment=True)
+
+# --- FRIENDS & PROFILE ROUTES ---
 
 @app.route("/friends")
 def friends_page():
@@ -185,7 +260,7 @@ def profile_page(target_username):
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
 
-    c.execute(f"SELECT username, has_paid FROM users WHERE username = {p}", (target_username,))
+    c.execute(f"SELECT username FROM users WHERE username = {p}", (target_username,))
     target_user = c.fetchone()
 
     if not target_user:
@@ -209,11 +284,13 @@ def profile_page(target_username):
         else:
             friend_status = "received"
 
+    owned = get_user_games(target_username)
+
     return render_template(
         "profile.html",
         username=current_user,
         target_username=target_user[0],
-        owns_grid=(target_user[1] == 1),
+        owned_games=owned,
         friend_status=friend_status
     )
 

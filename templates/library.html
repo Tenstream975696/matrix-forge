@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | Game Library</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; display: flex; flex-direction: column; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+        .container { max-width: 1000px; width: 100%; margin: 50px auto; padding: 0 20px; flex: 1; }
+        .page-header { margin-bottom: 35px; border-bottom: 1px solid #242936; padding-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
+        .page-header h1 { color: #ffffff; font-size: 2rem; letter-spacing: 1px; }
+        .page-header span { color: #00ffcc; font-weight: bold; font-size: 0.95rem; }
+        .library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 25px; }
+        .game-card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; transition: border-color 0.2s ease, transform 0.2s ease; }
+        .game-card:hover { border-color: #00ffcc; transform: translateY(-4px); }
+        .game-banner { height: 150px; background-color: #090a0d; border-bottom: 1px solid #242936; display: flex; align-items: center; justify-content: center; color: #00ffcc; font-weight: bold; letter-spacing: 2px; font-size: 1.2rem; }
+        .game-body { padding: 22px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+        .game-title { color: #ffffff; font-size: 1.35rem; margin-bottom: 8px; }
+        .game-desc { color: #94a3b8; font-size: 0.9rem; margin-bottom: 20px; line-height: 1.5; }
+        .btn-download { display: block; width: 100%; padding: 12px; background-color: #00ffcc; color: #0d0e12; text-align: center; text-decoration: none; font-weight: bold; border-radius: 8px; transition: background-color 0.2s ease; }
+        .btn-download:hover { background-color: #00e6b8; }
+        .empty-state { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 50px 20px; text-align: center; }
+        .empty-state h2 { color: #ffffff; margin-bottom: 10px; }
+        .empty-state p { color: #94a3b8; margin-bottom: 25px; }
+        .btn-store { display: inline-block; padding: 12px 24px; border: 2px solid #00ffcc; color: #00ffcc; text-decoration: none; font-weight: bold; border-radius: 8px; }
+        .btn-store:hover { background-color: rgba(0, 255, 204, 0.1); }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/">Store</a>
+            <a href="/library" style="color: #00ffcc; font-weight: bold;">Library</a>
+            <a href="/friends">Friends</a>
+            <a href="/profile/{{ username }}">Profile</a>
+            <a href="/logout">Log Out</a>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div class="page-header">
+            <h1>Owned Games</h1>
+            <span>{{ owned_games|length }} License(s) Active</span>
+        </div>
+
+        {% if owned_games %}
+            <div class="library-grid">
+                {% for game in owned_games %}
+                    <div class="game-card">
+                        <div class="game-banner">{{ game.short_code }}</div>
+                        <div class="game-body">
+                            <div>
+                                <h2 class="game-title">{{ game.title }}</h2>
+                                <p class="game-desc">{{ game.description }}</p>
+                            </div>
+                            <a href="{{ game.download_url }}" class="btn-download">Download Full Build</a>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h2>Your Library is Empty</h2>
+                <p>You haven't unlocked any full games yet. Visit the store to try a free demo or unlock a full title.</p>
+                <a href="/" class="btn-store">Browse Store</a>
+            </div>
+        {% endif %}
+    </main>
+
+</body>
+</html>
