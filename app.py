@@ -1,4 +1,5 @@
 import os
+import base64
 import sqlite3
 import psycopg2
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, send_from_directory
@@ -6,10 +7,10 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = "matrix_forge_super_secret_key"
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2MB max upload size
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# Master catalog of all games on Matrix Forge (easy to expand as you make more games!)
 GAME_CATALOG = {
     "grid": {
         "slug": "grid",
@@ -35,9 +36,11 @@ def init_db():
                 username TEXT UNIQUE NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 password TEXT NOT NULL,
-                has_paid INTEGER DEFAULT 0
+                has_paid INTEGER DEFAULT 0,
+                pfp_data TEXT
             )
         """)
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pfp_data TEXT")
         c.execute("""
             CREATE TABLE IF NOT EXISTS friends (
                 id SERIAL PRIMARY KEY,
@@ -55,16 +58,9 @@ def init_db():
                 UNIQUE(username, game_slug)
             )
         """)
-        # Migrate any old has_paid=1 users into user_games automatically
         c.execute("""
             INSERT INTO user_games (username, game_slug)
-            SELECT username, 'grid' FROM users WHERE has_paid = 1
-            ON CONFLICT DO NOTHING
-        """)
-        # Auto-grant GRID license to creator account if registered
-        c.execute("""
-            INSERT INTO user_games (username, game_slug)
-            SELECT username, 'grid' FROM users WHERE username = 'hussain975696'
+            SELECT username, 'grid' FROM users WHERE has_paid = 1 OR username = 'hussain975696'
             ON CONFLICT DO NOTHING
         """)
     else:
@@ -74,7 +70,8 @@ def init_db():
                 username TEXT UNIQUE NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 password TEXT NOT NULL,
-                has_paid INTEGER DEFAULT 0
+                has_paid INTEGER DEFAULT 0,
+                pfp_data TEXT
             )
         """)
         c.execute("""
@@ -104,7 +101,6 @@ def init_db():
 init_db()
 
 def get_user_games(target_username):
-    """Returns a list of game dicts from GAME_CATALOG owned by target_username."""
     conn = get_db_connection()
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
@@ -260,7 +256,7 @@ def profile_page(target_username):
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
 
-    c.execute(f"SELECT username FROM users WHERE username = {p}", (target_username,))
+    c.execute(f"SELECT username, pfp_data FROM users WHERE username = {p}", (target_username,))
     target_user = c.fetchone()
 
     if not target_user:
@@ -290,9 +286,68 @@ def profile_page(target_username):
         "profile.html",
         username=current_user,
         target_username=target_user[0],
+        pfp_data=target_user[1],
         owned_games=owned,
         friend_status=friend_status
     )
+
+@app.route("/edit_profile", methods=["GET", "POST"])
+def edit_profile():
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+
+    current_user = session["username"]
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    if request.method == "POST":
+        new_username = request.form.get("username", "").strip()
+        pfp_file = request.files.get("pfp")
+        error = None
+
+        # 1. Process new profile picture if uploaded
+        new_pfp_data = None
+        if pfp_file and pfp_file.filename != "":
+            mime = pfp_file.mimetype
+            if mime in ["image/png", "image/jpeg", "image/webp", "image/gif"]:
+                raw_bytes = pfp_file.read()
+                b64_str = base64.b64encode(raw_bytes).decode("utf-8")
+                new_pfp_data = f"data:{mime};base64,{b64_str}"
+            else:
+                error = "Unsupported image format. Please upload PNG, JPG, WEBP, or GIF."
+
+        # 2. Update username if changed
+        if not error and new_username and new_username != current_user:
+            c.execute(f"SELECT 1 FROM users WHERE username = {p}", (new_username,))
+            if c.fetchone():
+                error = "That username is already taken!"
+            else:
+                c.execute(f"UPDATE users SET username = {p} WHERE username = {p}", (new_username, current_user))
+                c.execute(f"UPDATE friends SET user_username = {p} WHERE user_username = {p}", (new_username, current_user))
+                c.execute(f"UPDATE friends SET friend_username = {p} WHERE friend_username = {p}", (new_username, current_user))
+                c.execute(f"UPDATE user_games SET username = {p} WHERE username = {p}", (new_username, current_user))
+                session["username"] = new_username
+                current_user = new_username
+
+        # 3. Save profile picture into database
+        if not error and new_pfp_data:
+            c.execute(f"UPDATE users SET pfp_data = {p} WHERE username = {p}", (new_pfp_data, current_user))
+
+        if error:
+            c.execute(f"SELECT pfp_data FROM users WHERE username = {p}", (current_user,))
+            row = c.fetchone()
+            conn.close()
+            return render_template("edit_profile.html", username=current_user, pfp_data=row[0] if row else None, error=error)
+
+        conn.commit()
+        conn.close()
+        return redirect(url_for("profile_page", target_username=current_user))
+
+    c.execute(f"SELECT pfp_data FROM users WHERE username = {p}", (current_user,))
+    row = c.fetchone()
+    conn.close()
+    return render_template("edit_profile.html", username=current_user, pfp_data=row[0] if row else None, error=None)
 
 @app.route("/toggle_friend/<target_username>", methods=["POST"])
 def toggle_friend(target_username):

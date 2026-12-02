@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | Edit Profile</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; display: flex; flex-direction: column; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+        .container { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px 20px; }
+        .edit-box { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 40px; width: 100%; max-width: 460px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+        .edit-box h2 { color: #ffffff; font-size: 1.8rem; margin-bottom: 8px; text-align: center; }
+        .edit-box p.sub { color: #94a3b8; font-size: 0.9rem; text-align: center; margin-bottom: 28px; }
+        .avatar-preview-wrap { display: flex; flex-direction: column; align-items: center; margin-bottom: 25px; }
+        .avatar-circle { width: 96px; height: 96px; border-radius: 50%; background-color: #0d0e12; border: 2px solid #00ffcc; display: flex; align-items: center; justify-content: center; font-size: 2.2rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; overflow: hidden; margin-bottom: 14px; }
+        .avatar-circle img { width: 100%; height: 100%; object-fit: cover; }
+        .file-label { display: inline-block; padding: 8px 16px; border: 1px solid #00ffcc; color: #00ffcc; border-radius: 6px; font-size: 0.85rem; font-weight: bold; cursor: pointer; transition: background-color 0.2s ease; }
+        .file-label:hover { background-color: rgba(0, 255, 204, 0.1); }
+        input[type="file"] { display: none; }
+        .form-group { margin-bottom: 22px; }
+        .form-group label { display: block; font-size: 0.85rem; color: #c5c6c7; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px; }
+        .form-group input[type="text"] { width: 100%; padding: 12px 15px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; color: #ffffff; font-size: 1rem; outline: none; }
+        .form-group input[type="text"]:focus { border-color: #00ffcc; }
+        .error-msg { background-color: rgba(255, 75, 75, 0.15); border: 1px solid #ff4b4b; color: #ff4b4b; padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; margin-bottom: 20px; text-align: center; }
+        .btn-row { display: flex; gap: 12px; }
+        .btn-save { flex: 2; padding: 14px; background-color: #00ffcc; color: #0d0e12; border: none; border-radius: 8px; font-weight: bold; font-size: 1rem; cursor: pointer; text-transform: uppercase; }
+        .btn-save:hover { background-color: #00e6b8; }
+        .btn-cancel { flex: 1; padding: 14px; background-color: transparent; color: #94a3b8; border: 1px solid #242936; border-radius: 8px; font-weight: bold; text-align: center; text-decoration: none; }
+        .btn-cancel:hover { border-color: #94a3b8; color: #ffffff; }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/profile/{{ username }}">Back to Profile</a>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div class="edit-box">
+            <h2>Operator Settings</h2>
+            <p class="sub">Customize your Matrix Forge identity.</p>
+
+            {% if error %}
+                <div class="error-msg">{{ error }}</div>
+            {% endif %}
+
+            <form action="/edit_profile" method="POST" enctype="multipart/form-data">
+                <div class="avatar-preview-wrap">
+                    <div class="avatar-circle" id="avatarBox">
+                        {% if pfp_data %}
+                            <img src="{{ pfp_data }}" id="previewImg" alt="{{ username }}">
+                        {% else %}
+                            <span id="previewInitial">{{ username[0] }}</span>
+                        {% endif %}
+                    </div>
+
+                    <label for="pfpInput" class="file-label">
+                        {% if pfp_data %}
+                            Change Profile Picture
+                        {% else %}
+                            Upload Profile Picture
+                        {% endif %}
+                    </label>
+                    <input type="file" id="pfpInput" name="pfp" accept="image/png, image/jpeg, image/webp, image/gif">
+                </div>
+
+                <div class="form-group">
+                    <label for="username">Operator Tag (Username)</label>
+                    <input type="text" id="username" name="username" value="{{ username }}" required>
+                </div>
+
+                <div class="btn-row">
+                    <a href="/profile/{{ username }}" class="btn-cancel">Cancel</a>
+                    <button type="submit" class="btn-save">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <script>
+        const pfpInput = document.getElementById("pfpInput");
+        const avatarBox = document.getElementById("avatarBox");
+
+        pfpInput.addEventListener("change", () => {
+            const file = pfpInput.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    avatarBox.innerHTML = `<img src="${e.target.result}" alt="Preview">`;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+    </script>
+
+</body>
+</html>
