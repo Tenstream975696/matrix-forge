@@ -52,8 +52,12 @@
 
             {% if username != target_username %}
                 <form action="/toggle_friend/{{ target_username }}" method="POST">
-                    {% if is_friend %}
+                    {% if friend_status == 'accepted' %}
                         <button type="submit" class="btn-friend btn-remove">Remove Friend</button>
+                    {% elif friend_status == 'sent' %}
+                        <button type="submit" class="btn-friend btn-remove">Request Sent (Cancel)</button>
+                    {% elif friend_status == 'received' %}
+                        <button type="submit" class="btn-friend btn-add">Accept Friend Request</button>
                     {% else %}
                         <button type="submit" class="btn-friend btn-add">+ Add Friend</button>
                     {% endif %}

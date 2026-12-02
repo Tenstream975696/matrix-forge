@@ -13,11 +13,17 @@
         .nav-links a:hover { color: #00ffcc; }
         .container { max-width: 700px; margin: 50px auto; padding: 0 20px; }
         .card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; margin-bottom: 30px; }
+        .request-card { border-color: #00ffcc; box-shadow: 0 0 15px rgba(0, 255, 204, 0.08); }
         h2 { color: #ffffff; margin-bottom: 20px; font-size: 1.5rem; border-bottom: 1px solid #242936; padding-bottom: 10px; }
         .friend-item { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; margin-bottom: 10px; text-decoration: none; color: #ffffff; transition: border-color 0.2s ease; }
         .friend-item:hover { border-color: #00ffcc; }
-        .friend-tag { color: #00ffcc; font-weight: bold; }
+        .friend-tag { color: #00ffcc; font-weight: bold; text-decoration: none; }
         .view-label { color: #94a3b8; font-size: 0.85rem; }
+        .req-actions { display: flex; gap: 10px; }
+        .btn-accept { padding: 8px 14px; background-color: #00ffcc; color: #0d0e12; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+        .btn-accept:hover { background-color: #00e6b8; }
+        .btn-decline { padding: 8px 14px; background-color: transparent; color: #ff4b4b; border: 1px solid #ff4b4b; border-radius: 6px; font-weight: bold; cursor: pointer; }
+        .btn-decline:hover { background-color: rgba(255, 75, 75, 0.15); }
         .empty-msg { color: #94a3b8; font-size: 0.95rem; }
         .search-input { width: 100%; padding: 14px 16px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; color: #ffffff; font-size: 1rem; outline: none; }
         .search-input:focus { border-color: #00ffcc; }
@@ -36,6 +42,26 @@
     </nav>
 
     <main class="container">
+        <!-- Incoming Friend Requests Box (Only shows when you have requests) -->
+        {% if requests %}
+        <div class="card request-card">
+            <h2>Friend Requests ({{ requests|length }})</h2>
+            {% for sender in requests %}
+                <div class="friend-item">
+                    <a href="/profile/{{ sender }}" class="friend-tag">{{ sender }}</a>
+                    <div class="req-actions">
+                        <form action="/respond_request/{{ sender }}/accept" method="POST">
+                            <button type="submit" class="btn-accept">Accept</button>
+                        </form>
+                        <form action="/respond_request/{{ sender }}/decline" method="POST">
+                            <button type="submit" class="btn-decline">Decline</button>
+                        </form>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
         <!-- Current Friends List -->
         <div class="card">
             <h2>Your Friends ({{ friends|length }})</h2>
@@ -47,7 +73,7 @@
                     </a>
                 {% endfor %}
             {% else %}
-                <p class="empty-msg">No friends added yet. Search for operators below to connect.</p>
+                <p class="empty-msg">No friends added yet. Search for operators below to send a request.</p>
             {% endif %}
         </div>
 
