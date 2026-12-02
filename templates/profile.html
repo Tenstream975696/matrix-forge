@@ -55,7 +55,7 @@
                     {% if friend_status == 'accepted' %}
                         <button type="submit" class="btn-friend btn-remove">Remove Friend</button>
                     {% elif friend_status == 'sent' %}
-                        <button type="submit" class="btn-friend btn-remove">Request Sent (Cancel)</button>
+                        <button type="submit" class="btn-friend btn-remove" title="Click to cancel request">Pending</button>
                     {% elif friend_status == 'received' %}
                         <button type="submit" class="btn-friend btn-add">Accept Friend Request</button>
                     {% else %}
