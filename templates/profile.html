@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | {{ target_username }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+        .container { max-width: 700px; margin: 50px auto; padding: 0 20px; }
+        .profile-header { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; }
+        .profile-info { display: flex; align-items: center; gap: 20px; }
+        .avatar-placeholder { width: 70px; height: 70px; border-radius: 50%; background-color: #0d0e12; border: 2px solid #00ffcc; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; }
+        .profile-name h1 { color: #ffffff; font-size: 1.8rem; }
+        .profile-name p { color: #94a3b8; font-size: 0.9rem; }
+        .btn-friend { padding: 12px 22px; border-radius: 8px; font-weight: bold; cursor: pointer; border: 2px solid #00ffcc; font-size: 0.95rem; transition: all 0.2s ease; }
+        .btn-add { background-color: #00ffcc; color: #0d0e12; }
+        .btn-add:hover { background-color: #00e6b8; }
+        .btn-remove { background-color: transparent; color: #00ffcc; }
+        .btn-remove:hover { background-color: rgba(255, 75, 75, 0.15); border-color: #ff4b4b; color: #ff4b4b; }
+        .card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; }
+        h2 { color: #ffffff; margin-bottom: 20px; font-size: 1.3rem; border-bottom: 1px solid #242936; padding-bottom: 10px; }
+        .game-badge { display: flex; justify-content: space-between; align-items: center; padding: 15px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; }
+        .game-badge span:first-child { color: #ffffff; font-weight: bold; }
+        .status-owned { color: #00ffcc; font-size: 0.85rem; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/">Store</a>
+            <a href="/friends">Friends</a>
+            <a href="/logout">Log Out</a>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div class="profile-header">
+            <div class="profile-info">
+                <div class="avatar-placeholder">{{ target_username[0] }}</div>
+                <div class="profile-name">
+                    <h1>{{ target_username }}</h1>
+                    <p>Matrix Forge Operator</p>
+                </div>
+            </div>
+
+            {% if username != target_username %}
+                <form action="/toggle_friend/{{ target_username }}" method="POST">
+                    {% if is_friend %}
+                        <button type="submit" class="btn-friend btn-remove">Remove Friend</button>
+                    {% else %}
+                        <button type="submit" class="btn-friend btn-add">+ Add Friend</button>
+                    {% endif %}
+                </form>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>Owned Games</h2>
+            {% if owns_grid %}
+                <div class="game-badge">
+                    <span>GRID - The Factory Game</span>
+                    <span class="status-owned">FULL LICENSE</span>
+                </div>
+            {% else %}
+                <p style="color: #94a3b8; font-size: 0.95rem;">No paid games in library yet.</p>
+            {% endif %}
+        </div>
+    </main>
+
+</body>
+</html>

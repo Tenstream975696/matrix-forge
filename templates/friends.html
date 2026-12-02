@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | Friends</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+        .container { max-width: 700px; margin: 50px auto; padding: 0 20px; }
+        .card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; margin-bottom: 30px; }
+        h2 { color: #ffffff; margin-bottom: 20px; font-size: 1.5rem; border-bottom: 1px solid #242936; padding-bottom: 10px; }
+        .friend-item { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; margin-bottom: 10px; text-decoration: none; color: #ffffff; transition: border-color 0.2s ease; }
+        .friend-item:hover { border-color: #00ffcc; }
+        .friend-tag { color: #00ffcc; font-weight: bold; }
+        .view-label { color: #94a3b8; font-size: 0.85rem; }
+        .empty-msg { color: #94a3b8; font-size: 0.95rem; }
+        .search-input { width: 100%; padding: 14px 16px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; color: #ffffff; font-size: 1rem; outline: none; }
+        .search-input:focus { border-color: #00ffcc; }
+        .results-list { margin-top: 12px; }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/">Store</a>
+            <a href="/profile/{{ username }}">My Profile</a>
+            <a href="/logout">Log Out</a>
+        </div>
+    </nav>
+
+    <main class="container">
+        <!-- Current Friends List -->
+        <div class="card">
+            <h2>Your Friends ({{ friends|length }})</h2>
+            {% if friends %}
+                {% for friend in friends %}
+                    <a href="/profile/{{ friend }}" class="friend-item">
+                        <span class="friend-tag">{{ friend }}</span>
+                        <span class="view-label">View Profile &rarr;</span>
+                    </a>
+                {% endfor %}
+            {% else %}
+                <p class="empty-msg">No friends added yet. Search for operators below to connect.</p>
+            {% endif %}
+        </div>
+
+        <!-- Live Search Bar at Bottom -->
+        <div class="card">
+            <h2>Search for players</h2>
+            <input type="text" id="playerSearch" class="search-input" placeholder="Start typing a username (e.g. T, TE...)" autocomplete="off">
+            <div id="searchResults" class="results-list"></div>
+        </div>
+    </main>
+
+    <script>
+        const searchInput = document.getElementById("playerSearch");
+        const resultsBox = document.getElementById("searchResults");
+
+        searchInput.addEventListener("input", async () => {
+            const query = searchInput.value.trim();
+            if (!query) {
+                resultsBox.innerHTML = "";
+                return;
+            }
+
+            const res = await fetch(`/api/search_players?q=${encodeURIComponent(query)}`);
+            const players = await res.json();
+
+            resultsBox.innerHTML = "";
+            if (players.length === 0) {
+                resultsBox.innerHTML = `<p class="empty-msg" style="margin-top: 10px;">No players found starting with "${query}"</p>`;
+                return;
+            }
+
+            players.forEach(player => {
+                const link = document.createElement("a");
+                link.href = `/profile/${encodeURIComponent(player)}`;
+                link.className = "friend-item";
+                link.innerHTML = `<span class="friend-tag">${player}</span><span class="view-label">Open Profile &rarr;</span>`;
+                resultsBox.appendChild(link);
+            });
+        });
+    </script>
+
+</body>
+</html>
