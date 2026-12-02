@@ -32,9 +32,12 @@ def init_db():
                 id SERIAL PRIMARY KEY,
                 user_username TEXT NOT NULL,
                 friend_username TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
                 UNIQUE(user_username, friend_username)
             )
         """)
+        c.execute("ALTER TABLE friends ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'accepted'")
+        c.execute("UPDATE friends SET status = 'accepted' WHERE status IS NULL")
     else:
         c.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -50,6 +53,7 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_username TEXT NOT NULL,
                 friend_username TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
                 UNIQUE(user_username, friend_username)
             )
         """)
@@ -127,8 +131,6 @@ def checkout():
         return redirect(url_for("signup_page"))
     return render_template("checkout.html", username=session["username"])
 
-# --- FRIENDS LIST & LIVE SEARCH ROUTES ---
-
 @app.route("/friends")
 def friends_page():
     if "username" not in session:
@@ -137,14 +139,20 @@ def friends_page():
     current_user = session["username"]
     conn = get_db_connection()
     c = conn.cursor()
-    if DATABASE_URL:
-        c.execute("SELECT friend_username FROM friends WHERE user_username = %s", (current_user,))
-    else:
-        c.execute("SELECT friend_username FROM friends WHERE user_username = ?", (current_user,))
+    p = "%s" if DATABASE_URL else "?"
+
+    c.execute(f"SELECT user_username FROM friends WHERE friend_username = {p} AND status = 'pending'", (current_user,))
+    incoming_requests = [row[0] for row in c.fetchall()]
+
+    c.execute(f"""
+        SELECT friend_username FROM friends WHERE user_username = {p} AND status = 'accepted'
+        UNION
+        SELECT user_username FROM friends WHERE friend_username = {p} AND status = 'accepted'
+    """, (current_user, current_user))
     friends_list = [row[0] for row in c.fetchall()]
     conn.close()
 
-    return render_template("friends.html", username=current_user, friends=friends_list)
+    return render_template("friends.html", username=current_user, requests=incoming_requests, friends=friends_list)
 
 @app.route("/api/search_players")
 def search_players():
@@ -175,30 +183,38 @@ def profile_page(target_username):
     current_user = session["username"]
     conn = get_db_connection()
     c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
 
-    if DATABASE_URL:
-        c.execute("SELECT username, has_paid FROM users WHERE username = %s", (target_username,))
-    else:
-        c.execute("SELECT username, has_paid FROM users WHERE username = ?", (target_username,))
+    c.execute(f"SELECT username, has_paid FROM users WHERE username = {p}", (target_username,))
     target_user = c.fetchone()
 
     if not target_user:
         conn.close()
         return "Operator not found."
 
-    if DATABASE_URL:
-        c.execute("SELECT 1 FROM friends WHERE user_username = %s AND friend_username = %s", (current_user, target_username))
-    else:
-        c.execute("SELECT 1 FROM friends WHERE user_username = ? AND friend_username = ?", (current_user, target_username))
-    is_friend = c.fetchone() is not None
+    c.execute(f"""
+        SELECT user_username, status FROM friends 
+        WHERE (user_username = {p} AND friend_username = {p}) 
+           OR (user_username = {p} AND friend_username = {p})
+    """, (current_user, target_username, target_username, current_user))
+    rel = c.fetchone()
     conn.close()
+
+    friend_status = "none"
+    if rel:
+        if rel[1] == "accepted":
+            friend_status = "accepted"
+        elif rel[0] == current_user:
+            friend_status = "sent"
+        else:
+            friend_status = "received"
 
     return render_template(
         "profile.html",
         username=current_user,
         target_username=target_user[0],
         owns_grid=(target_user[1] == 1),
-        is_friend=is_friend
+        friend_status=friend_status
     )
 
 @app.route("/toggle_friend/<target_username>", methods=["POST"])
@@ -212,24 +228,45 @@ def toggle_friend(target_username):
 
     conn = get_db_connection()
     c = conn.cursor()
-    if DATABASE_URL:
-        c.execute("SELECT 1 FROM friends WHERE user_username = %s AND friend_username = %s", (current_user, target_username))
-        exists = c.fetchone()
-        if exists:
-            c.execute("DELETE FROM friends WHERE user_username = %s AND friend_username = %s", (current_user, target_username))
+    p = "%s" if DATABASE_URL else "?"
+
+    c.execute(f"""
+        SELECT id, user_username, status FROM friends 
+        WHERE (user_username = {p} AND friend_username = {p}) 
+           OR (user_username = {p} AND friend_username = {p})
+    """, (current_user, target_username, target_username, current_user))
+    rel = c.fetchone()
+
+    if rel:
+        if rel[2] == "pending" and rel[1] == target_username:
+            c.execute(f"UPDATE friends SET status = 'accepted' WHERE id = {p}", (rel[0],))
         else:
-            c.execute("INSERT INTO friends (user_username, friend_username) VALUES (%s, %s)", (current_user, target_username))
+            c.execute(f"DELETE FROM friends WHERE id = {p}", (rel[0],))
     else:
-        c.execute("SELECT 1 FROM friends WHERE user_username = ? AND friend_username = ?", (current_user, target_username))
-        exists = c.fetchone()
-        if exists:
-            c.execute("DELETE FROM friends WHERE user_username = ? AND friend_username = ?", (current_user, target_username))
-        else:
-            c.execute("INSERT INTO friends (user_username, friend_username) VALUES (?, ?)", (current_user, target_username))
+        c.execute(f"INSERT INTO friends (user_username, friend_username, status) VALUES ({p}, {p}, 'pending')", (current_user, target_username))
+
     conn.commit()
     conn.close()
-
     return redirect(url_for("profile_page", target_username=target_username))
+
+@app.route("/respond_request/<sender_username>/<action>", methods=["POST"])
+def respond_request(sender_username, action):
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+
+    current_user = session["username"]
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    if action == "accept":
+        c.execute(f"UPDATE friends SET status = 'accepted' WHERE user_username = {p} AND friend_username = {p}", (sender_username, current_user))
+    else:
+        c.execute(f"DELETE FROM friends WHERE user_username = {p} AND friend_username = {p}", (sender_username, current_user))
+
+    conn.commit()
+    conn.close()
+    return redirect(url_for("friends_page"))
 
 if __name__ == "__main__":
     app.run(debug=False)
