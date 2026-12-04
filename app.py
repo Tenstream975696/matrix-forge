@@ -133,22 +133,35 @@ def logout():
 @app.route("/register", methods=["POST"])
 def register():
     username = request.form["username"].strip()
-    email = request.form["email"].strip()
+    email = request.form["email"].strip().lower()
     hashed_pw = generate_password_hash(request.form["password"])
 
-    try:
-        conn = get_db_connection()
-        c = conn.cursor()
-        p = "%s" if DATABASE_URL else "?"
-        c.execute(f"INSERT INTO users (username, email, password) VALUES ({p}, {p}, {p})", (username, email, hashed_pw))
-        conn.commit()
+    if len(username) > 15:
+        return "Username must be 15 characters or less! Go back and shorten it."
+
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    # Enforce 1 account per email address
+    c.execute(f"SELECT 1 FROM users WHERE LOWER(email) = {p}", (email,))
+    if c.fetchone():
         conn.close()
-        
-        session["username"] = username
-        session["email"] = email
-        return redirect(url_for("home"))
-    except Exception:
-        return "Username or Email already registered! Go back and try again."
+        return "An account with this email address already exists! Only 1 account per email is allowed."
+
+    # Check if username is already taken
+    c.execute(f"SELECT 1 FROM users WHERE LOWER(username) = LOWER({p})", (username,))
+    if c.fetchone():
+        conn.close()
+        return "That username is already taken! Go back and choose another."
+
+    c.execute(f"INSERT INTO users (username, email, password) VALUES ({p}, {p}, {p})", (username, email, hashed_pw))
+    conn.commit()
+    conn.close()
+    
+    session["username"] = username
+    session["email"] = email
+    return redirect(url_for("home"))
 
 @app.route("/login", methods=["POST"])
 def login():
@@ -317,18 +330,21 @@ def edit_profile():
             else:
                 error = "Unsupported image format. Please upload PNG, JPG, WEBP, or GIF."
 
-        # 2. Update username if changed
+        # 2. Update username if changed (with 15-character max limit)
         if not error and new_username and new_username != current_user:
-            c.execute(f"SELECT 1 FROM users WHERE username = {p}", (new_username,))
-            if c.fetchone():
-                error = "That username is already taken!"
+            if len(new_username) > 15:
+                error = "Username must be 15 characters or less!"
             else:
-                c.execute(f"UPDATE users SET username = {p} WHERE username = {p}", (new_username, current_user))
-                c.execute(f"UPDATE friends SET user_username = {p} WHERE user_username = {p}", (new_username, current_user))
-                c.execute(f"UPDATE friends SET friend_username = {p} WHERE friend_username = {p}", (new_username, current_user))
-                c.execute(f"UPDATE user_games SET username = {p} WHERE username = {p}", (new_username, current_user))
-                session["username"] = new_username
-                current_user = new_username
+                c.execute(f"SELECT 1 FROM users WHERE LOWER(username) = LOWER({p})", (new_username,))
+                if c.fetchone():
+                    error = "That username is already taken!"
+                else:
+                    c.execute(f"UPDATE users SET username = {p} WHERE username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE friends SET user_username = {p} WHERE user_username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE friends SET friend_username = {p} WHERE friend_username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE user_games SET username = {p} WHERE username = {p}", (new_username, current_user))
+                    session["username"] = new_username
+                    current_user = new_username
 
         # 3. Save profile picture into database
         if not error and new_pfp_data:
