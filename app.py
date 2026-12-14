@@ -152,6 +152,45 @@ def init_db():
 
 init_db()
 
+def get_unread_total(current_user):
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+    c.execute(f"""
+        SELECT COUNT(*) FROM friends
+        WHERE friend_username = {p} AND status = 'pending'
+          AND user_username NOT IN (
+              SELECT blocked_username FROM blocks WHERE blocker_username = {p}
+              UNION
+              SELECT blocker_username FROM blocks WHERE blocked_username = {p}
+          )
+    """, (current_user, current_user, current_user))
+    pending_requests = c.fetchone()[0] or 0
+    c.execute(f"""
+        SELECT COUNT(*) FROM messages
+        WHERE receiver_username = {p} AND is_read = 0
+          AND sender_username NOT IN (
+              SELECT blocked_username FROM blocks WHERE blocker_username = {p}
+              UNION
+              SELECT blocker_username FROM blocks WHERE blocked_username = {p}
+          )
+    """, (current_user, current_user, current_user))
+    unread_messages = c.fetchone()[0] or 0
+    conn.close()
+    return pending_requests + unread_messages
+
+@app.context_processor
+def inject_unread_total():
+    if "username" in session:
+        return dict(unread_total=get_unread_total(session["username"]))
+    return dict(unread_total=0)
+
+@app.route("/api/unread_count")
+def api_unread_count():
+    if "username" not in session:
+        return jsonify({"unread_total": 0}), 401
+    return jsonify({"unread_total": get_unread_total(session["username"])})
+
 def get_user_games(target_username):
     conn = get_db_connection()
     c = conn.cursor()

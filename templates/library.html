@@ -53,7 +53,7 @@
         <div class="nav-links">
             <a href="/">Store</a>
             <a href="/library" style="color: #00ffcc; font-weight: bold;">Library</a>
-            <a href="/friends">Friends</a>
+            <a href="/friends" id="friendsNavLink">Friends{% if unread_total and unread_total > 0 %}<span id="navUnreadBadge" style="background-color: #00ffcc; color: #0d0e12; font-weight: bold; border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; margin-left: 6px; box-shadow: 0 0 8px rgba(0, 255, 204, 0.45);">{{ unread_total }}</span>{% endif %}</a>
             <a href="/profile/{{ username }}">Profile</a>
             <a href="/logout">Log Out</a>
         </div>
@@ -89,5 +89,6 @@
         {% endif %}
     </main>
 
+    <script src="/static/notifications.js"></script>
 </body>
 </html>

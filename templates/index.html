@@ -333,7 +333,7 @@
         <div class="nav-links">
             {% if username %}
                 <a href="/library">Library</a>
-                <a href="/friends">Friends</a>
+                <a href="/friends" id="friendsNavLink">Friends{% if unread_total and unread_total > 0 %}<span id="navUnreadBadge" style="background-color: #00ffcc; color: #0d0e12; font-weight: bold; border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; margin-left: 6px; box-shadow: 0 0 8px rgba(0, 255, 204, 0.45);">{{ unread_total }}</span>{% endif %}</a>
                 <span class="nav-operator">Operator: <a href="/profile/{{ username }}">{{ username }}</a></span>
                 <a href="/logout" class="nav-logout">Log Out</a>
             {% else %}
@@ -375,5 +375,8 @@
         <p>&copy; 2026 MATRIX FORGE STUDIOS. HARDWARE LEVEL OPTIMISATION. ALL RIGHTS RESERVED.</p>
     </footer>
 
+    {% if username %}
+    <script src="/static/notifications.js"></script>
+    {% endif %}
 </body>
 </html>
