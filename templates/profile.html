@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Matrix Forge | {{ target_username }}</title>
+    <title>Matrix Forge | {{ display_username }}</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; }
@@ -16,16 +16,20 @@
         .profile-header { position: relative; background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; }
         .profile-info { display: flex; align-items: center; gap: 20px; }
         .avatar-placeholder { width: 76px; height: 76px; border-radius: 50%; background-color: #0d0e12; border: 2px solid #00ffcc; display: flex; align-items: center; justify-content: center; font-size: 1.9rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; overflow: hidden; }
+        .avatar-placeholder.avatar-neutral { border-color: #242936; color: #64748b; }
         .avatar-placeholder img { width: 100%; height: 100%; object-fit: cover; }
         .profile-name h1 { color: #ffffff; font-size: 1.8rem; }
         .profile-name p { color: #94a3b8; font-size: 0.9rem; }
         .gear-btn { position: absolute; top: 18px; right: 20px; color: #94a3b8; text-decoration: none; font-size: 1.5rem; line-height: 1; padding: 6px; border-radius: 8px; transition: color 0.2s ease, transform 0.3s ease; }
         .gear-btn:hover { color: #00ffcc; transform: rotate(45deg); }
+        .profile-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .btn-friend { padding: 12px 22px; border-radius: 8px; font-weight: bold; cursor: pointer; border: 2px solid #00ffcc; font-size: 0.95rem; transition: all 0.2s ease; }
         .btn-add { background-color: #00ffcc; color: #0d0e12; }
         .btn-add:hover { background-color: #00e6b8; }
         .btn-remove { background-color: transparent; color: #00ffcc; }
         .btn-remove:hover { background-color: rgba(255, 75, 75, 0.15); border-color: #ff4b4b; color: #ff4b4b; }
+        .btn-block { background-color: transparent; color: #ff4b4b; border-color: #ff4b4b; }
+        .btn-block:hover { background-color: rgba(255, 75, 75, 0.15); }
         .card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; }
         h2 { color: #ffffff; margin-bottom: 20px; font-size: 1.3rem; border-bottom: 1px solid #242936; padding-bottom: 10px; }
         .game-badge { display: flex; justify-content: space-between; align-items: center; padding: 15px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; margin-bottom: 10px; }
@@ -48,37 +52,63 @@
     <main class="container">
         <div class="profile-header">
             <div class="profile-info">
-                <div class="avatar-placeholder">
-                    {% if pfp_data %}
-                        <img src="{{ pfp_data }}" alt="{{ target_username }}">
+                <div class="avatar-placeholder {% if is_unavailable %}avatar-neutral{% endif %}">
+                    {% if is_unavailable %}
+                        ?
+                    {% elif pfp_data %}
+                        <img src="{{ pfp_data }}" alt="{{ display_username }}">
                     {% else %}
-                        {{ target_username[0] }}
+                        {{ display_username[0] }}
                     {% endif %}
                 </div>
                 <div class="profile-name">
-                    <h1>{{ target_username }}</h1>
-                    <p>Matrix Forge Operator</p>
+                    <h1>{{ display_username }}</h1>
+                    {% if is_unavailable %}
+                        <p>{% if stale_friend %}This account no longer exists. Click Confirm to remove from your friends list.{% else %}This profile is unavailable.{% endif %}</p>
+                    {% else %}
+                        <p>Matrix Forge Operator</p>
+                    {% endif %}
                 </div>
             </div>
 
-            {% if username == target_username %}
+            {% if is_unavailable %}
+                {% if stale_friend %}
+                    <div class="profile-actions">
+                        <form action="/remove_stale_friend/{{ target_username }}" method="POST">
+                            <button type="submit" class="btn-friend btn-add">Confirm</button>
+                        </form>
+                    </div>
+                {% endif %}
+            {% elif username == target_username %}
                 <!-- Settings Gear shown ONLY on your own profile -->
                 <a href="/edit_profile" class="gear-btn" title="Edit Profile">&#9881;</a>
             {% else %}
-                <form action="/toggle_friend/{{ target_username }}" method="POST">
-                    {% if friend_status == 'accepted' %}
-                        <button type="submit" class="btn-friend btn-remove">Unfriend</button>
-                    {% elif friend_status == 'sent' %}
-                        <button type="submit" class="btn-friend btn-remove" title="Click to cancel request">Pending</button>
-                    {% elif friend_status == 'received' %}
-                        <button type="submit" class="btn-friend btn-add">Accept Friend Request</button>
-                    {% else %}
-                        <button type="submit" class="btn-friend btn-add">+ Add Friend</button>
+                <div class="profile-actions">
+                    {% if not i_blocked_target %}
+                        <form action="/toggle_friend/{{ target_username }}" method="POST">
+                            {% if friend_status == 'accepted' %}
+                                <button type="submit" class="btn-friend btn-remove">Unfriend</button>
+                            {% elif friend_status == 'sent' %}
+                                <button type="submit" class="btn-friend btn-remove" title="Click to cancel request">Pending</button>
+                            {% elif friend_status == 'received' %}
+                                <button type="submit" class="btn-friend btn-add">Accept Friend Request</button>
+                            {% else %}
+                                <button type="submit" class="btn-friend btn-add">+ Add Friend</button>
+                            {% endif %}
+                        </form>
                     {% endif %}
-                </form>
+                    <form action="/toggle_block/{{ target_username }}" method="POST">
+                        {% if i_blocked_target %}
+                            <button type="submit" class="btn-friend btn-block">Unblock</button>
+                        {% else %}
+                            <button type="submit" class="btn-friend btn-block">Block</button>
+                        {% endif %}
+                    </form>
+                </div>
             {% endif %}
         </div>
 
+        {% if not is_unavailable %}
         <div class="card">
             <h2>Owned Games ({{ owned_games|length }})</h2>
             {% if owned_games %}
@@ -92,6 +122,7 @@
                 <p style="color: #94a3b8; font-size: 0.95rem;">No paid games in library yet.</p>
             {% endif %}
         </div>
+        {% endif %}
     </main>
 
 </body>

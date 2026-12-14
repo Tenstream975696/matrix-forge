@@ -51,6 +51,14 @@ def init_db():
             )
         """)
         c.execute("""
+            CREATE TABLE IF NOT EXISTS blocks (
+                id SERIAL PRIMARY KEY,
+                blocker_username TEXT NOT NULL,
+                blocked_username TEXT NOT NULL,
+                UNIQUE(blocker_username, blocked_username)
+            )
+        """)
+        c.execute("""
             CREATE TABLE IF NOT EXISTS user_games (
                 id SERIAL PRIMARY KEY,
                 username TEXT NOT NULL,
@@ -81,6 +89,14 @@ def init_db():
                 friend_username TEXT NOT NULL,
                 status TEXT DEFAULT 'pending',
                 UNIQUE(user_username, friend_username)
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS blocks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                blocker_username TEXT NOT NULL,
+                blocked_username TEXT NOT NULL,
+                UNIQUE(blocker_username, blocked_username)
             )
         """)
         c.execute("""
@@ -272,9 +288,14 @@ def profile_page(target_username):
     c.execute(f"SELECT username, pfp_data FROM users WHERE username = {p}", (target_username,))
     target_user = c.fetchone()
 
-    if not target_user:
-        conn.close()
-        return "Operator not found."
+    c.execute(f"""
+        SELECT blocker_username FROM blocks
+        WHERE (blocker_username = {p} AND blocked_username = {p})
+           OR (blocker_username = {p} AND blocked_username = {p})
+    """, (current_user, target_username, target_username, current_user))
+    block_rows = [row[0] for row in c.fetchall()]
+    i_blocked_target = current_user in block_rows
+    blocked_by_target = target_username in block_rows
 
     c.execute(f"""
         SELECT user_username, status FROM friends 
@@ -283,6 +304,21 @@ def profile_page(target_username):
     """, (current_user, target_username, target_username, current_user))
     rel = c.fetchone()
     conn.close()
+
+    if not target_user or blocked_by_target:
+        stale_friend = (not target_user) and (rel is not None)
+        return render_template(
+            "profile.html",
+            username=current_user,
+            target_username=target_username,
+            display_username="Account Not Found",
+            pfp_data=None,
+            owned_games=[],
+            friend_status="none",
+            is_unavailable=True,
+            stale_friend=stale_friend,
+            i_blocked_target=False
+        )
 
     friend_status = "none"
     if rel:
@@ -293,15 +329,19 @@ def profile_page(target_username):
         else:
             friend_status = "received"
 
-    owned = get_user_games(target_username)
+    owned = get_user_games(target_user[0])
 
     return render_template(
         "profile.html",
         username=current_user,
         target_username=target_user[0],
+        display_username=target_user[0],
         pfp_data=target_user[1],
         owned_games=owned,
-        friend_status=friend_status
+        friend_status=friend_status,
+        is_unavailable=False,
+        stale_friend=False,
+        i_blocked_target=i_blocked_target
     )
 
 @app.route("/edit_profile", methods=["GET", "POST"])
@@ -342,6 +382,8 @@ def edit_profile():
                     c.execute(f"UPDATE users SET username = {p} WHERE username = {p}", (new_username, current_user))
                     c.execute(f"UPDATE friends SET user_username = {p} WHERE user_username = {p}", (new_username, current_user))
                     c.execute(f"UPDATE friends SET friend_username = {p} WHERE friend_username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE blocks SET blocker_username = {p} WHERE blocker_username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE blocks SET blocked_username = {p} WHERE blocked_username = {p}", (new_username, current_user))
                     c.execute(f"UPDATE user_games SET username = {p} WHERE username = {p}", (new_username, current_user))
                     session["username"] = new_username
                     current_user = new_username
@@ -378,6 +420,20 @@ def toggle_friend(target_username):
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
 
+    c.execute(f"SELECT 1 FROM users WHERE username = {p}", (target_username,))
+    if not c.fetchone():
+        conn.close()
+        return redirect(url_for("profile_page", target_username=target_username))
+
+    c.execute(f"""
+        SELECT 1 FROM blocks
+        WHERE (blocker_username = {p} AND blocked_username = {p})
+           OR (blocker_username = {p} AND blocked_username = {p})
+    """, (current_user, target_username, target_username, current_user))
+    if c.fetchone():
+        conn.close()
+        return redirect(url_for("profile_page", target_username=target_username))
+
     c.execute(f"""
         SELECT id, user_username, status FROM friends 
         WHERE (user_username = {p} AND friend_username = {p}) 
@@ -397,6 +453,58 @@ def toggle_friend(target_username):
     conn.close()
     return redirect(url_for("profile_page", target_username=target_username))
 
+@app.route("/toggle_block/<target_username>", methods=["POST"])
+def toggle_block(target_username):
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+
+    current_user = session["username"]
+    if current_user == target_username:
+        return redirect(url_for("profile_page", target_username=target_username))
+
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    c.execute(f"SELECT id FROM blocks WHERE blocker_username = {p} AND blocked_username = {p}", (current_user, target_username))
+    existing = c.fetchone()
+
+    if existing:
+        c.execute(f"DELETE FROM blocks WHERE id = {p}", (existing[0],))
+    else:
+        c.execute(f"SELECT 1 FROM users WHERE username = {p}", (target_username,))
+        if c.fetchone():
+            c.execute(f"INSERT INTO blocks (blocker_username, blocked_username) VALUES ({p}, {p})", (current_user, target_username))
+            c.execute(f"""
+                DELETE FROM friends
+                WHERE (user_username = {p} AND friend_username = {p})
+                   OR (user_username = {p} AND friend_username = {p})
+            """, (current_user, target_username, target_username, current_user))
+
+    conn.commit()
+    conn.close()
+    return redirect(url_for("profile_page", target_username=target_username))
+
+@app.route("/remove_stale_friend/<target_username>", methods=["POST"])
+def remove_stale_friend(target_username):
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+
+    current_user = session["username"]
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    c.execute(f"""
+        DELETE FROM friends
+        WHERE (user_username = {p} AND friend_username = {p})
+           OR (user_username = {p} AND friend_username = {p})
+    """, (current_user, target_username, target_username, current_user))
+
+    conn.commit()
+    conn.close()
+    return redirect(url_for("friends_page"))
+
 @app.route("/respond_request/<sender_username>/<action>", methods=["POST"])
 def respond_request(sender_username, action):
     if "username" not in session:
@@ -408,7 +516,13 @@ def respond_request(sender_username, action):
     p = "%s" if DATABASE_URL else "?"
 
     if action == "accept":
-        c.execute(f"UPDATE friends SET status = 'accepted' WHERE user_username = {p} AND friend_username = {p}", (sender_username, current_user))
+        c.execute(f"""
+            SELECT 1 FROM blocks
+            WHERE (blocker_username = {p} AND blocked_username = {p})
+               OR (blocker_username = {p} AND blocked_username = {p})
+        """, (current_user, sender_username, sender_username, current_user))
+        if not c.fetchone():
+            c.execute(f"UPDATE friends SET status = 'accepted' WHERE user_username = {p} AND friend_username = {p}", (sender_username, current_user))
     else:
         c.execute(f"DELETE FROM friends WHERE user_username = {p} AND friend_username = {p}", (sender_username, current_user))
 
