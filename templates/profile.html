@@ -35,6 +35,27 @@
         .game-badge { display: flex; justify-content: space-between; align-items: center; padding: 15px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; margin-bottom: 10px; }
         .game-badge span:first-child { color: #ffffff; font-weight: bold; }
         .status-owned { color: #00ffcc; font-size: 0.85rem; font-weight: bold; }
+
+        @media (max-width: 768px) {
+            nav { flex-direction: column; align-items: center; padding: 16px 15px; gap: 12px; }
+            .nav-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; }
+            .nav-links a { margin-left: 0; padding: 8px 12px; min-height: 40px; display: inline-flex; align-items: center; }
+            .container { width: 100%; margin: 28px auto; padding: 0 15px; }
+            .profile-header { flex-direction: column; align-items: flex-start; gap: 18px; padding: 24px 18px; }
+            .profile-info { width: 100%; padding-right: 44px; gap: 14px; }
+            .gear-btn { top: 14px; right: 14px; min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+            .profile-actions { width: 100%; gap: 10px; }
+        }
+
+        @media (max-width: 480px) {
+            .avatar-placeholder { width: 62px; height: 62px; font-size: 1.5rem; flex-shrink: 0; }
+            .profile-name h1 { font-size: 1.45rem; word-break: break-word; }
+            .profile-actions { flex-direction: column; align-items: stretch; }
+            .profile-actions form, .profile-actions a.btn-friend { width: 100%; }
+            .profile-actions .btn-friend { width: 100%; text-align: center; min-height: 44px; }
+            .card { padding: 20px 15px; }
+            .game-badge { flex-direction: column; align-items: flex-start; gap: 6px; }
+        }
     </style>
 </head>
 <body>
