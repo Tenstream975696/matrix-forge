@@ -7,7 +7,11 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = "matrix_forge_super_secret_key"
-app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2MB max upload size
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 5MB max request size (per-file 2MB enforced in routes)
+
+MAX_MEDIA_BYTES = 2 * 1024 * 1024
+ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+ALLOWED_AUDIO_MIMES = {"audio/webm", "audio/ogg", "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave"}
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
@@ -71,11 +75,15 @@ def init_db():
                 id SERIAL PRIMARY KEY,
                 sender_username TEXT NOT NULL,
                 receiver_username TEXT NOT NULL,
-                content TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                image_data TEXT,
+                audio_data TEXT,
                 is_read INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS image_data TEXT")
+        c.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS audio_data TEXT")
         c.execute("""
             INSERT INTO user_games (username, game_slug)
             SELECT username, 'grid' FROM users WHERE has_paid = 1 OR username = 'hussain975696'
@@ -122,11 +130,19 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 sender_username TEXT NOT NULL,
                 receiver_username TEXT NOT NULL,
-                content TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                image_data TEXT,
+                audio_data TEXT,
                 is_read INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        c.execute("PRAGMA table_info(messages)")
+        msg_cols = {row[1] for row in c.fetchall()}
+        if "image_data" not in msg_cols:
+            c.execute("ALTER TABLE messages ADD COLUMN image_data TEXT")
+        if "audio_data" not in msg_cols:
+            c.execute("ALTER TABLE messages ADD COLUMN audio_data TEXT")
         c.execute("""
             INSERT OR IGNORE INTO user_games (username, game_slug)
             SELECT username, 'grid' FROM users WHERE has_paid = 1 OR username = 'hussain975696'
@@ -398,8 +414,11 @@ def edit_profile():
             mime = pfp_file.mimetype
             if mime in ["image/png", "image/jpeg", "image/webp", "image/gif"]:
                 raw_bytes = pfp_file.read()
-                b64_str = base64.b64encode(raw_bytes).decode("utf-8")
-                new_pfp_data = f"data:{mime};base64,{b64_str}"
+                if len(raw_bytes) > MAX_MEDIA_BYTES:
+                    error = "Profile picture must be 2MB or less."
+                else:
+                    b64_str = base64.b64encode(raw_bytes).decode("utf-8")
+                    new_pfp_data = f"data:{mime};base64,{b64_str}"
             else:
                 error = "Unsupported image format. Please upload PNG, JPG, WEBP, or GIF."
 
@@ -619,6 +638,22 @@ def chat_page(friend_username):
     conn.close()
     return render_template("chat.html", username=current_user, friend_username=friend_username, friend_pfp=friend_pfp)
 
+def encode_uploaded_media(file_storage, allowed_mimes, label):
+    if not file_storage or file_storage.filename == "":
+        return None, None
+    raw_bytes = file_storage.read()
+    if len(raw_bytes) == 0:
+        return None, None
+    if len(raw_bytes) > MAX_MEDIA_BYTES:
+        return None, f"{label} file must be 2MB or less."
+    mime = (file_storage.mimetype or "").split(";")[0].strip().lower()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in allowed_mimes:
+        return None, f"Unsupported {label.lower()} format."
+    b64_str = base64.b64encode(raw_bytes).decode("utf-8")
+    return f"data:{mime};base64,{b64_str}", None
+
 @app.route("/api/send_message/<friend_username>", methods=["POST"])
 def api_send_message(friend_username):
     if "username" not in session:
@@ -632,10 +667,19 @@ def api_send_message(friend_username):
         raw_content = request.form.get("content", "")
     content = raw_content.strip()
 
-    if not content:
-        return jsonify({"error": "Message cannot be empty"}), 400
     if len(content) > 500:
         return jsonify({"error": "Message cannot exceed 500 characters"}), 400
+
+    image_data, img_err = encode_uploaded_media(request.files.get("image"), ALLOWED_IMAGE_MIMES, "Image")
+    if img_err:
+        return jsonify({"error": img_err}), 400
+
+    audio_data, aud_err = encode_uploaded_media(request.files.get("audio"), ALLOWED_AUDIO_MIMES, "Audio")
+    if aud_err:
+        return jsonify({"error": aud_err}), 400
+
+    if not content and not image_data and not audio_data:
+        return jsonify({"error": "Message must include text, an image, or a voice note"}), 400
 
     conn = get_db_connection()
     c = conn.cursor()
@@ -647,14 +691,14 @@ def api_send_message(friend_username):
 
     if DATABASE_URL:
         c.execute(
-            "INSERT INTO messages (sender_username, receiver_username, content, is_read) VALUES (%s, %s, %s, 0) RETURNING id, created_at",
-            (current_user, friend_username, content)
+            "INSERT INTO messages (sender_username, receiver_username, content, image_data, audio_data, is_read) VALUES (%s, %s, %s, %s, %s, 0) RETURNING id, created_at",
+            (current_user, friend_username, content, image_data, audio_data)
         )
         msg_id, created_at = c.fetchone()
     else:
         c.execute(
-            "INSERT INTO messages (sender_username, receiver_username, content, is_read) VALUES (?, ?, ?, 0)",
-            (current_user, friend_username, content)
+            "INSERT INTO messages (sender_username, receiver_username, content, image_data, audio_data, is_read) VALUES (?, ?, ?, ?, ?, 0)",
+            (current_user, friend_username, content, image_data, audio_data)
         )
         msg_id = c.lastrowid
         c.execute("SELECT created_at FROM messages WHERE id = ?", (msg_id,))
@@ -670,6 +714,8 @@ def api_send_message(friend_username):
             "sender": current_user,
             "receiver": friend_username,
             "content": content,
+            "image_data": image_data,
+            "audio_data": audio_data,
             "is_read": 0,
             "created_at": str(created_at)
         }
@@ -681,6 +727,8 @@ def api_get_messages(friend_username):
         return jsonify({"error": "Not authenticated"}), 401
 
     current_user = session["username"]
+    after_id = request.args.get("after_id", type=int)
+
     conn = get_db_connection()
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
@@ -694,13 +742,23 @@ def api_get_messages(friend_username):
         WHERE sender_username = {p} AND receiver_username = {p} AND is_read = 0
     """, (friend_username, current_user))
 
-    c.execute(f"""
-        SELECT id, sender_username, receiver_username, content, is_read, created_at
-        FROM messages
-        WHERE (sender_username = {p} AND receiver_username = {p})
-           OR (sender_username = {p} AND receiver_username = {p})
-        ORDER BY id ASC
-    """, (current_user, friend_username, friend_username, current_user))
+    if after_id is not None:
+        c.execute(f"""
+            SELECT id, sender_username, receiver_username, content, image_data, audio_data, is_read, created_at
+            FROM messages
+            WHERE ((sender_username = {p} AND receiver_username = {p})
+                OR (sender_username = {p} AND receiver_username = {p}))
+              AND id > {p}
+            ORDER BY id ASC
+        """, (current_user, friend_username, friend_username, current_user, after_id))
+    else:
+        c.execute(f"""
+            SELECT id, sender_username, receiver_username, content, image_data, audio_data, is_read, created_at
+            FROM messages
+            WHERE (sender_username = {p} AND receiver_username = {p})
+               OR (sender_username = {p} AND receiver_username = {p})
+            ORDER BY id ASC
+        """, (current_user, friend_username, friend_username, current_user))
     rows = c.fetchall()
 
     conn.commit()
@@ -712,12 +770,21 @@ def api_get_messages(friend_username):
             "sender": row[1],
             "receiver": row[2],
             "content": row[3],
-            "is_read": row[4],
-            "created_at": str(row[5])
+            "image_data": row[4],
+            "audio_data": row[5],
+            "is_read": row[6],
+            "created_at": str(row[7])
         }
         for row in rows
     ]
     return jsonify({"messages": messages_list})
 
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Uploaded media exceeds the maximum allowed size."}), 413
+    return "Uploaded file is too large.", 413
+
 if __name__ == "__main__":
     app.run(debug=False)
+ 
