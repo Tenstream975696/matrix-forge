@@ -67,6 +67,16 @@ def init_db():
             )
         """)
         c.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id SERIAL PRIMARY KEY,
+                sender_username TEXT NOT NULL,
+                receiver_username TEXT NOT NULL,
+                content TEXT NOT NULL,
+                is_read INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        c.execute("""
             INSERT INTO user_games (username, game_slug)
             SELECT username, 'grid' FROM users WHERE has_paid = 1 OR username = 'hussain975696'
             ON CONFLICT DO NOTHING
@@ -105,6 +115,16 @@ def init_db():
                 username TEXT NOT NULL,
                 game_slug TEXT NOT NULL,
                 UNIQUE(username, game_slug)
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sender_username TEXT NOT NULL,
+                receiver_username TEXT NOT NULL,
+                content TEXT NOT NULL,
+                is_read INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
         c.execute("""
@@ -250,9 +270,22 @@ def friends_page():
         SELECT user_username FROM friends WHERE friend_username = {p} AND status = 'accepted'
     """, (current_user, current_user))
     friends_list = [row[0] for row in c.fetchall()]
+
+    c.execute(f"""
+        SELECT sender_username, COUNT(*) FROM messages
+        WHERE receiver_username = {p} AND is_read = 0
+        GROUP BY sender_username
+    """, (current_user,))
+    unread_counts = {row[0]: row[1] for row in c.fetchall()}
     conn.close()
 
-    return render_template("friends.html", username=current_user, requests=incoming_requests, friends=friends_list)
+    return render_template(
+        "friends.html",
+        username=current_user,
+        requests=incoming_requests,
+        friends=friends_list,
+        unread_counts=unread_counts
+    )
 
 @app.route("/api/search_players")
 def search_players():
@@ -384,6 +417,8 @@ def edit_profile():
                     c.execute(f"UPDATE friends SET friend_username = {p} WHERE friend_username = {p}", (new_username, current_user))
                     c.execute(f"UPDATE blocks SET blocker_username = {p} WHERE blocker_username = {p}", (new_username, current_user))
                     c.execute(f"UPDATE blocks SET blocked_username = {p} WHERE blocked_username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE messages SET sender_username = {p} WHERE sender_username = {p}", (new_username, current_user))
+                    c.execute(f"UPDATE messages SET receiver_username = {p} WHERE receiver_username = {p}", (new_username, current_user))
                     c.execute(f"UPDATE user_games SET username = {p} WHERE username = {p}", (new_username, current_user))
                     session["username"] = new_username
                     current_user = new_username
@@ -529,6 +564,160 @@ def respond_request(sender_username, action):
     conn.commit()
     conn.close()
     return redirect(url_for("friends_page"))
+
+# --- 1-ON-1 DIRECT MESSAGING ---
+
+def is_chat_allowed(c, current_user, friend_username):
+    if current_user == friend_username:
+        return False
+    p = "%s" if DATABASE_URL else "?"
+
+    c.execute(f"SELECT 1 FROM users WHERE username = {p}", (friend_username,))
+    if not c.fetchone():
+        return False
+
+    c.execute(f"""
+        SELECT 1 FROM blocks
+        WHERE (blocker_username = {p} AND blocked_username = {p})
+           OR (blocker_username = {p} AND blocked_username = {p})
+    """, (current_user, friend_username, friend_username, current_user))
+    if c.fetchone():
+        return False
+
+    c.execute(f"""
+        SELECT 1 FROM friends
+        WHERE status = 'accepted'
+          AND ((user_username = {p} AND friend_username = {p})
+            OR (user_username = {p} AND friend_username = {p}))
+    """, (current_user, friend_username, friend_username, current_user))
+    return c.fetchone() is not None
+
+@app.route("/chat/<friend_username>")
+def chat_page(friend_username):
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+
+    current_user = session["username"]
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    if not is_chat_allowed(c, current_user, friend_username):
+        conn.close()
+        return "Access denied: You can only message accepted friends.", 403
+
+    c.execute(f"""
+        UPDATE messages SET is_read = 1
+        WHERE sender_username = {p} AND receiver_username = {p} AND is_read = 0
+    """, (friend_username, current_user))
+
+    c.execute(f"SELECT pfp_data FROM users WHERE username = {p}", (friend_username,))
+    row = c.fetchone()
+    friend_pfp = row[0] if row else None
+
+    conn.commit()
+    conn.close()
+    return render_template("chat.html", username=current_user, friend_username=friend_username, friend_pfp=friend_pfp)
+
+@app.route("/api/send_message/<friend_username>", methods=["POST"])
+def api_send_message(friend_username):
+    if "username" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+
+    current_user = session["username"]
+    data = request.get_json(silent=True)
+    if isinstance(data, dict) and "content" in data:
+        raw_content = data.get("content") or ""
+    else:
+        raw_content = request.form.get("content", "")
+    content = raw_content.strip()
+
+    if not content:
+        return jsonify({"error": "Message cannot be empty"}), 400
+    if len(content) > 500:
+        return jsonify({"error": "Message cannot exceed 500 characters"}), 400
+
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    if not is_chat_allowed(c, current_user, friend_username):
+        conn.close()
+        return jsonify({"error": "Access denied"}), 403
+
+    if DATABASE_URL:
+        c.execute(
+            "INSERT INTO messages (sender_username, receiver_username, content, is_read) VALUES (%s, %s, %s, 0) RETURNING id, created_at",
+            (current_user, friend_username, content)
+        )
+        msg_id, created_at = c.fetchone()
+    else:
+        c.execute(
+            "INSERT INTO messages (sender_username, receiver_username, content, is_read) VALUES (?, ?, ?, 0)",
+            (current_user, friend_username, content)
+        )
+        msg_id = c.lastrowid
+        c.execute("SELECT created_at FROM messages WHERE id = ?", (msg_id,))
+        created_at = c.fetchone()[0]
+
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "success": True,
+        "message": {
+            "id": msg_id,
+            "sender": current_user,
+            "receiver": friend_username,
+            "content": content,
+            "is_read": 0,
+            "created_at": str(created_at)
+        }
+    }), 201
+
+@app.route("/api/messages/<friend_username>")
+def api_get_messages(friend_username):
+    if "username" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+
+    current_user = session["username"]
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+
+    if not is_chat_allowed(c, current_user, friend_username):
+        conn.close()
+        return jsonify({"error": "Access denied"}), 403
+
+    c.execute(f"""
+        UPDATE messages SET is_read = 1
+        WHERE sender_username = {p} AND receiver_username = {p} AND is_read = 0
+    """, (friend_username, current_user))
+
+    c.execute(f"""
+        SELECT id, sender_username, receiver_username, content, is_read, created_at
+        FROM messages
+        WHERE (sender_username = {p} AND receiver_username = {p})
+           OR (sender_username = {p} AND receiver_username = {p})
+        ORDER BY id ASC
+    """, (current_user, friend_username, friend_username, current_user))
+    rows = c.fetchall()
+
+    conn.commit()
+    conn.close()
+
+    messages_list = [
+        {
+            "id": row[0],
+            "sender": row[1],
+            "receiver": row[2],
+            "content": row[3],
+            "is_read": row[4],
+            "created_at": str(row[5])
+        }
+        for row in rows
+    ]
+    return jsonify({"messages": messages_list})
 
 if __name__ == "__main__":
     app.run(debug=False)

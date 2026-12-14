@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | Chat with {{ friend_username }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; display: flex; flex-direction: column; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+
+        .chat-wrapper { max-width: 820px; width: 100%; margin: 32px auto; padding: 0 20px; flex: 1; display: flex; flex-direction: column; }
+        .chat-card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; display: flex; flex-direction: column; height: 74vh; min-height: 480px; overflow: hidden; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+
+        .chat-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background-color: #161920; border-bottom: 1px solid #242936; }
+        .peer-info { display: flex; align-items: center; gap: 14px; }
+        .peer-avatar { width: 46px; height: 46px; border-radius: 50%; background-color: #0d0e12; border: 2px solid #00ffcc; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.15rem; color: #00ffcc; text-transform: uppercase; overflow: hidden; flex-shrink: 0; }
+        .peer-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .peer-meta a { color: #ffffff; font-size: 1.15rem; font-weight: bold; text-decoration: none; }
+        .peer-meta a:hover { color: #00ffcc; }
+        .peer-status { font-size: 0.8rem; color: #00ffcc; letter-spacing: 0.5px; margin-top: 2px; }
+        .btn-back { padding: 8px 14px; border: 1px solid #242936; border-radius: 8px; color: #94a3b8; text-decoration: none; font-size: 0.88rem; font-weight: bold; transition: border-color 0.2s ease, color 0.2s ease; }
+        .btn-back:hover { border-color: #00ffcc; color: #00ffcc; }
+
+        .chat-messages { flex: 1; padding: 22px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; background-color: #0d0e12; }
+        .chat-messages::-webkit-scrollbar { width: 8px; }
+        .chat-messages::-webkit-scrollbar-track { background: #0d0e12; }
+        .chat-messages::-webkit-scrollbar-thumb { background: #242936; border-radius: 4px; }
+        .chat-messages::-webkit-scrollbar-thumb:hover { background: #363e52; }
+
+        .empty-chat { margin: auto; text-align: center; color: #64748b; font-size: 0.95rem; }
+
+        .msg-row { display: flex; flex-direction: column; max-width: 72%; }
+        .msg-row.sent { align-self: flex-end; align-items: flex-end; }
+        .msg-row.received { align-self: flex-start; align-items: flex-start; }
+
+        .msg-bubble { padding: 11px 16px; border-radius: 14px; font-size: 0.96rem; line-height: 1.45; word-wrap: break-word; white-space: pre-wrap; }
+        .msg-row.sent .msg-bubble { background-color: #00ffcc; color: #0d0e12; font-weight: 500; border-bottom-right-radius: 4px; }
+        .msg-row.received .msg-bubble { background-color: #242936; color: #e2e8f0; border: 1px solid #2f3646; border-bottom-left-radius: 4px; }
+
+        .msg-time { font-size: 0.72rem; color: #64748b; margin-top: 4px; padding: 0 4px; }
+
+        .chat-error { display: none; padding: 10px 20px; background-color: rgba(255, 75, 75, 0.15); border-top: 1px solid #ff4b4b; color: #ff4b4b; font-size: 0.88rem; text-align: center; }
+
+        .chat-input-bar { padding: 16px 20px; background-color: #161920; border-top: 1px solid #242936; display: flex; align-items: flex-end; gap: 12px; }
+        .input-wrap { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+        .chat-textarea { width: 100%; padding: 12px 15px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; color: #ffffff; font-size: 0.96rem; outline: none; resize: none; max-height: 110px; line-height: 1.4; }
+        .chat-textarea:focus { border-color: #00ffcc; }
+        .char-count { font-size: 0.75rem; color: #64748b; text-align: right; }
+        .btn-send { padding: 12px 24px; background-color: #00ffcc; color: #0d0e12; border: none; border-radius: 8px; font-weight: bold; font-size: 0.95rem; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px; transition: background-color 0.2s ease, transform 0.1s ease; height: 46px; }
+        .btn-send:hover { background-color: #00e6b8; }
+        .btn-send:active { transform: scale(0.97); }
+        .btn-send:disabled { opacity: 0.5; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/">Store</a>
+            <a href="/library">Library</a>
+            <a href="/friends">Friends</a>
+            <a href="/profile/{{ username }}">My Profile</a>
+            <a href="/logout">Log Out</a>
+        </div>
+    </nav>
+
+    <main class="chat-wrapper">
+        <div class="chat-card">
+            <div class="chat-header">
+                <div class="peer-info">
+                    <div class="peer-avatar">
+                        {% if friend_pfp %}
+                            <img src="{{ friend_pfp }}" alt="{{ friend_username }}">
+                        {% else %}
+                            {{ friend_username[0] }}
+                        {% endif %}
+                    </div>
+                    <div class="peer-meta">
+                        <a href="/profile/{{ friend_username }}">{{ friend_username }}</a>
+                        <div class="peer-status">Direct Channel // Accepted Friend</div>
+                    </div>
+                </div>
+                <a href="/friends" class="btn-back">&larr; Back to Friends</a>
+            </div>
+
+            <div id="chatMessages" class="chat-messages">
+                <p class="empty-chat">Loading messages...</p>
+            </div>
+
+            <div id="chatError" class="chat-error"></div>
+
+            <form id="chatForm" class="chat-input-bar">
+                <div class="input-wrap">
+                    <textarea id="messageInput" class="chat-textarea" rows="1" maxlength="500" placeholder="Message {{ friend_username }}... (Enter to send)" required></textarea>
+                    <div id="charCount" class="char-count">0 / 500</div>
+                </div>
+                <button type="submit" id="sendBtn" class="btn-send">Send</button>
+            </form>
+        </div>
+    </main>
+
+    <script>
+        const currentUser = {{ username|tojson }};
+        const friendUsername = {{ friend_username|tojson }};
+        const messagesEl = document.getElementById("chatMessages");
+        const chatForm = document.getElementById("chatForm");
+        const messageInput = document.getElementById("messageInput");
+        const sendBtn = document.getElementById("sendBtn");
+        const charCount = document.getElementById("charCount");
+        const chatError = document.getElementById("chatError");
+
+        let lastRenderedId = null;
+        let isFirstLoad = true;
+        let pollTimer = null;
+
+        function formatTimestamp(ts) {
+            if (!ts) return "";
+            const normalized = ts.includes("T") ? ts : ts.replace(" ", "T") + "Z";
+            const date = new Date(normalized);
+            if (isNaN(date.getTime())) return ts;
+            return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        }
+
+        function showError(msg) {
+            chatError.textContent = msg;
+            chatError.style.display = "block";
+        }
+
+        function clearError() {
+            chatError.textContent = "";
+            chatError.style.display = "none";
+        }
+
+        function renderMessages(messages, forceScroll = false) {
+            const wasNearBottom = (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight) < 80;
+            const latestId = messages.length > 0 ? messages[messages.length - 1].id : null;
+            const hasNewMessages = latestId !== lastRenderedId || isFirstLoad;
+
+            if (!hasNewMessages) {
+                return;
+            }
+
+            messagesEl.innerHTML = "";
+            if (messages.length === 0) {
+                const empty = document.createElement("p");
+                empty.className = "empty-chat";
+                empty.textContent = `No messages with ${friendUsername} yet. Say hello!`;
+                messagesEl.appendChild(empty);
+            } else {
+                messages.forEach(msg => {
+                    const row = document.createElement("div");
+                    row.className = "msg-row " + (msg.sender === currentUser ? "sent" : "received");
+
+                    const bubble = document.createElement("div");
+                    bubble.className = "msg-bubble";
+                    bubble.textContent = msg.content;
+
+                    const time = document.createElement("div");
+                    time.className = "msg-time";
+                    time.textContent = formatTimestamp(msg.created_at);
+
+                    row.appendChild(bubble);
+                    row.appendChild(time);
+                    messagesEl.appendChild(row);
+                });
+            }
+
+            lastRenderedId = latestId;
+            if (isFirstLoad || forceScroll || wasNearBottom) {
+                messagesEl.scrollTop = messagesEl.scrollHeight;
+            }
+            isFirstLoad = false;
+        }
+
+        async function fetchMessages(forceScroll = false) {
+            try {
+                const res = await fetch(`/api/messages/${encodeURIComponent(friendUsername)}`);
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    showError(errData.error || "Unable to load messages.");
+                    if (res.status === 403) {
+                        clearInterval(pollTimer);
+                        sendBtn.disabled = true;
+                        messageInput.disabled = true;
+                    }
+                    return;
+                }
+                clearError();
+                const data = await res.json();
+                renderMessages(data.messages || [], forceScroll);
+            } catch (err) {
+                showError("Connection interrupted. Retrying...");
+            }
+        }
+
+        async function sendMessage() {
+            const content = messageInput.value.trim();
+            if (!content || sendBtn.disabled) return;
+            if (content.length > 500) {
+                showError("Message cannot exceed 500 characters.");
+                return;
+            }
+
+            sendBtn.disabled = true;
+            try {
+                const res = await fetch(`/api/send_message/${encodeURIComponent(friendUsername)}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ content })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showError(data.error || "Failed to send message.");
+                    return;
+                }
+                clearError();
+                messageInput.value = "";
+                charCount.textContent = "0 / 500";
+                await fetchMessages(true);
+            } catch (err) {
+                showError("Failed to send message. Please try again.");
+            } finally {
+                sendBtn.disabled = false;
+                messageInput.focus();
+            }
+        }
+
+        messageInput.addEventListener("input", () => {
+            charCount.textContent = `${messageInput.value.length} / 500`;
+        });
+
+        messageInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        chatForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            sendMessage();
+        });
+
+        fetchMessages(true);
+        pollTimer = setInterval(() => fetchMessages(false), 2500);
+    </script>
+
+</body>
+</html>

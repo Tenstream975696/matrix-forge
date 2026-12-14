@@ -23,7 +23,7 @@
         .gear-btn { position: absolute; top: 18px; right: 20px; color: #94a3b8; text-decoration: none; font-size: 1.5rem; line-height: 1; padding: 6px; border-radius: 8px; transition: color 0.2s ease, transform 0.3s ease; }
         .gear-btn:hover { color: #00ffcc; transform: rotate(45deg); }
         .profile-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .btn-friend { padding: 12px 22px; border-radius: 8px; font-weight: bold; cursor: pointer; border: 2px solid #00ffcc; font-size: 0.95rem; transition: all 0.2s ease; }
+        .btn-friend { padding: 12px 22px; border-radius: 8px; font-weight: bold; cursor: pointer; border: 2px solid #00ffcc; font-size: 0.95rem; text-decoration: none; display: inline-block; transition: all 0.2s ease; }
         .btn-add { background-color: #00ffcc; color: #0d0e12; }
         .btn-add:hover { background-color: #00e6b8; }
         .btn-remove { background-color: transparent; color: #00ffcc; }
@@ -84,6 +84,9 @@
                 <a href="/edit_profile" class="gear-btn" title="Edit Profile">&#9881;</a>
             {% else %}
                 <div class="profile-actions">
+                    {% if not i_blocked_target and friend_status == 'accepted' %}
+                        <a href="/chat/{{ target_username }}" class="btn-friend btn-add">Message</a>
+                    {% endif %}
                     {% if not i_blocked_target %}
                         <form action="/toggle_friend/{{ target_username }}" method="POST">
                             {% if friend_status == 'accepted' %}
