@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | Chat with {{ friend_username }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; display: flex; flex-direction: column; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+
+        .chat-wrapper { max-width: 820px; width: 100%; margin: 32px auto; padding: 0 20px; flex: 1; display: flex; flex-direction: column; }
+        .chat-card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; display: flex; flex-direction: column; height: 76vh; min-height: 500px; overflow: hidden; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+
+        .chat-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background-color: #161920; border-bottom: 1px solid #242936; }
+        .peer-info { display: flex; align-items: center; gap: 14px; }
+        .peer-avatar { width: 46px; height: 46px; border-radius: 50%; background-color: #0d0e12; border: 2px solid #00ffcc; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.15rem; color: #00ffcc; text-transform: uppercase; overflow: hidden; flex-shrink: 0; }
+        .peer-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .peer-meta a { color: #ffffff; font-size: 1.15rem; font-weight: bold; text-decoration: none; }
+        .peer-meta a:hover { color: #00ffcc; }
+        .peer-status { font-size: 0.8rem; color: #00ffcc; letter-spacing: 0.5px; margin-top: 2px; }
+        .btn-back { padding: 8px 14px; border: 1px solid #242936; border-radius: 8px; color: #94a3b8; text-decoration: none; font-size: 0.88rem; font-weight: bold; transition: border-color 0.2s ease, color 0.2s ease; }
+        .btn-back:hover { border-color: #00ffcc; color: #00ffcc; }
+
+        .chat-messages { flex: 1; padding: 22px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; background-color: #0d0e12; }
+        .chat-messages::-webkit-scrollbar { width: 8px; }
+        .chat-messages::-webkit-scrollbar-track { background: #0d0e12; }
+        .chat-messages::-webkit-scrollbar-thumb { background: #242936; border-radius: 4px; }
+        .chat-messages::-webkit-scrollbar-thumb:hover { background: #363e52; }
+
+        .empty-chat { margin: auto; text-align: center; color: #64748b; font-size: 0.95rem; }
+
+        .msg-row { display: flex; flex-direction: column; max-width: 74%; }
+        .msg-row.sent { align-self: flex-end; align-items: flex-end; }
+        .msg-row.received { align-self: flex-start; align-items: flex-start; }
+
+        .msg-bubble { padding: 11px 16px; border-radius: 14px; font-size: 0.96rem; line-height: 1.45; word-wrap: break-word; white-space: pre-wrap; display: flex; flex-direction: column; gap: 8px; }
+        .msg-row.sent .msg-bubble { background-color: #00ffcc; color: #0d0e12; font-weight: 500; border-bottom-right-radius: 4px; }
+        .msg-row.received .msg-bubble { background-color: #242936; color: #e2e8f0; border: 1px solid #2f3646; border-bottom-left-radius: 4px; }
+
+        .msg-image { max-width: 280px; width: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid rgba(13, 14, 18, 0.25); }
+        .msg-row.received .msg-image { border-color: #363e52; }
+
+        .audio-wrap { background-color: #0d0e12; border: 1px solid #242936; border-radius: 10px; padding: 4px; display: flex; align-items: center; }
+        .msg-audio { width: 240px; max-width: 100%; height: 36px; outline: none; color-scheme: dark; }
+
+        .msg-time { font-size: 0.72rem; color: #64748b; margin-top: 4px; padding: 0 4px; }
+
+        .chat-error { display: none; padding: 10px 20px; background-color: rgba(255, 75, 75, 0.15); border-top: 1px solid #ff4b4b; color: #ff4b4b; font-size: 0.88rem; text-align: center; }
+
+        .image-preview-bar { display: none; align-items: center; justify-content: space-between; padding: 10px 20px; background-color: #11141b; border-top: 1px solid #242936; gap: 12px; }
+        .preview-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .preview-thumb { width: 46px; height: 46px; border-radius: 6px; object-fit: cover; border: 1px solid #00ffcc; flex-shrink: 0; }
+        .preview-name { font-size: 0.85rem; color: #c5c6c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .btn-clear-img { background: transparent; border: 1px solid #ff4b4b; color: #ff4b4b; border-radius: 6px; padding: 4px 10px; font-weight: bold; font-size: 0.82rem; cursor: pointer; flex-shrink: 0; }
+        .btn-clear-img:hover { background-color: rgba(255, 75, 75, 0.15); }
+
+        .recording-bar { display: none; align-items: center; justify-content: space-between; padding: 10px 20px; background-color: rgba(255, 75, 75, 0.12); border-top: 1px solid #ff4b4b; color: #ff4b4b; font-size: 0.88rem; font-weight: bold; }
+        .rec-left { display: flex; align-items: center; gap: 10px; }
+        .rec-dot { width: 10px; height: 10px; border-radius: 50%; background-color: #ff4b4b; animation: pulseRec 1s infinite; }
+        @keyframes pulseRec { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        .chat-input-bar { padding: 14px 18px; background-color: #161920; border-top: 1px solid #242936; display: flex; align-items: flex-end; gap: 10px; }
+        .media-controls { display: flex; align-items: center; gap: 8px; padding-bottom: 18px; }
+        .icon-btn { width: 42px; height: 42px; border-radius: 8px; background-color: #0d0e12; border: 1px solid #242936; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease; user-select: none; flex-shrink: 0; }
+        .icon-btn:hover { border-color: #00ffcc; color: #00ffcc; }
+        .icon-btn.recording { border-color: #ff4b4b; color: #ff4b4b; background-color: rgba(255, 75, 75, 0.18); }
+        .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        input[type="file"]#imageInput { display: none; }
+
+        .input-wrap { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+        .chat-textarea { width: 100%; padding: 11px 14px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; color: #ffffff; font-size: 0.96rem; outline: none; resize: none; max-height: 110px; line-height: 1.4; }
+        .chat-textarea:focus { border-color: #00ffcc; }
+        .char-count { font-size: 0.75rem; color: #64748b; text-align: right; }
+        .btn-send { padding: 12px 22px; background-color: #00ffcc; color: #0d0e12; border: none; border-radius: 8px; font-weight: bold; font-size: 0.95rem; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px; transition: background-color 0.2s ease, transform 0.1s ease; height: 44px; margin-bottom: 18px; }
+        .btn-send:hover { background-color: #00e6b8; }
+        .btn-send:active { transform: scale(0.97); }
+        .btn-send:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        @media (max-width: 768px) {
+            body { height: 100dvh; min-height: 100dvh; overflow: hidden; }
+            nav { flex-direction: column; align-items: center; padding: 12px 15px; gap: 8px; flex-shrink: 0; }
+            .nav-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; }
+            .nav-links a { margin-left: 0; padding: 6px 10px; min-height: 36px; display: inline-flex; align-items: center; font-size: 0.9rem; }
+            .chat-wrapper { width: 100%; flex: 1; min-height: 0; margin: 0 auto; padding: 10px 15px 15px; }
+            .chat-card { height: 100%; min-height: 0; }
+            .chat-messages { min-height: 0; padding: 16px; }
+            .msg-row { max-width: 85%; }
+            .msg-image { max-width: 100%; height: auto; }
+            .audio-wrap { max-width: 100%; width: 100%; }
+            .msg-audio { width: 100%; max-width: 100%; min-width: 0; }
+            .chat-textarea { font-size: 16px; }
+        }
+
+        @media (max-width: 480px) {
+            .chat-wrapper { padding: 8px 15px 12px; }
+            .chat-header { padding: 12px 14px; gap: 10px; }
+            .peer-avatar { width: 38px; height: 38px; font-size: 1rem; }
+            .peer-meta a { font-size: 1rem; }
+            .btn-back { padding: 7px 10px; font-size: 0.8rem; white-space: nowrap; }
+            .chat-messages { padding: 14px 12px; }
+            .msg-row { max-width: 90%; }
+            .chat-input-bar { padding: 10px 12px; gap: 8px; }
+            .icon-btn { width: 40px; height: 40px; }
+            .btn-send { padding: 10px 14px; height: 42px; font-size: 0.88rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/">Store</a>
+            <a href="/library">Library</a>
+            <a href="/friends" id="friendsNavLink">Friends{% if unread_total and unread_total > 0 %}<span id="navUnreadBadge" style="background-color: #00ffcc; color: #0d0e12; font-weight: bold; border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; margin-left: 6px; box-shadow: 0 0 8px rgba(0, 255, 204, 0.45);">{{ unread_total }}</span>{% endif %}</a>
+            <a href="/profile/{{ username }}">My Profile</a>
+            <a href="/logout">Log Out</a>
+        </div>
+    </nav>
+
+    <main class="chat-wrapper">
+        <div class="chat-card">
+            <div class="chat-header">
+                <div class="peer-info">
+                    <div class="peer-avatar">
+                        {% if friend_pfp %}
+                            <img src="{{ friend_pfp }}" alt="{{ friend_username }}">
+                        {% else %}
+                            {{ friend_username[0] }}
+                        {% endif %}
+                    </div>
+                    <div class="peer-meta">
+                        <a href="/profile/{{ friend_username }}">{{ friend_username }}</a>
+                        <div class="peer-status">Direct Channel // Accepted Friend</div>
+                    </div>
+                </div>
+                <a href="/friends" class="btn-back">&larr; Back to Friends</a>
+            </div>
+
+            <div id="chatMessages" class="chat-messages">
+                <p id="emptyChatMsg" class="empty-chat">Loading messages...</p>
+            </div>
+
+            <div id="chatError" class="chat-error"></div>
+
+            <div id="imagePreviewBar" class="image-preview-bar">
+                <div class="preview-left">
+                    <img id="imagePreviewThumb" class="preview-thumb" src="" alt="Preview">
+                    <span id="imagePreviewName" class="preview-name"></span>
+                </div>
+                <button type="button" id="clearImageBtn" class="btn-clear-img" title="Remove image">X</button>
+            </div>
+
+            <div id="recordingBar" class="recording-bar">
+                <div class="rec-left">
+                    <span class="rec-dot"></span>
+                    <span id="recordingTimer">Recording voice note... 00:00 / 00:15</span>
+                </div>
+                <span>Click Mic or Release to Send</span>
+            </div>
+
+            <form id="chatForm" class="chat-input-bar">
+                <div class="media-controls">
+                    <label for="imageInput" class="icon-btn" title="Attach image (PNG, JPG, WEBP, GIF, max 2MB)">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+                        </svg>
+                    </label>
+                    <input type="file" id="imageInput" accept="image/png, image/jpeg, image/webp, image/gif">
+
+                    <button type="button" id="micBtn" class="icon-btn" title="Hold or click to record voice note (max 15s)">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                            <line x1="12" y1="19" x2="12" y2="23"/>
+                            <line x1="8" y1="23" x2="16" y2="23"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="input-wrap">
+                    <textarea id="messageInput" class="chat-textarea" rows="1" maxlength="500" placeholder="Message {{ friend_username }}... (Enter to send)"></textarea>
+                    <div id="charCount" class="char-count">0 / 500</div>
+                </div>
+                <button type="submit" id="sendBtn" class="btn-send">Send</button>
+            </form>
+        </div>
+    </main>
+
+    <script>
+        const currentUser = {{ username|tojson }};
+        const friendUsername = {{ friend_username|tojson }};
+        const MAX_FILE_BYTES = 2 * 1024 * 1024;
+        const MAX_RECORD_SECONDS = 15;
+
+        const messagesEl = document.getElementById("chatMessages");
+        const chatForm = document.getElementById("chatForm");
+        const messageInput = document.getElementById("messageInput");
+        const sendBtn = document.getElementById("sendBtn");
+        const charCount = document.getElementById("charCount");
+        const chatError = document.getElementById("chatError");
+
+        const imageInput = document.getElementById("imageInput");
+        const imagePreviewBar = document.getElementById("imagePreviewBar");
+        const imagePreviewThumb = document.getElementById("imagePreviewThumb");
+        const imagePreviewName = document.getElementById("imagePreviewName");
+        const clearImageBtn = document.getElementById("clearImageBtn");
+
+        const micBtn = document.getElementById("micBtn");
+        const recordingBar = document.getElementById("recordingBar");
+        const recordingTimer = document.getElementById("recordingTimer");
+
+        let lastRenderedId = null;
+        let isFirstLoad = true;
+        let isFetching = false;
+        let pollTimer = null;
+        let selectedImageFile = null;
+
+        let mediaRecorder = null;
+        let mediaStream = null;
+        let audioChunks = [];
+        let isRecording = false;
+        let recTimerInterval = null;
+        let recStartTime = 0;
+        let pressStartedAt = null;
+        let ignoreNextPointerUp = false;
+
+        function formatTimestamp(ts) {
+            if (!ts) return "";
+            const normalized = ts.includes("T") ? ts : ts.replace(" ", "T") + "Z";
+            const date = new Date(normalized);
+            if (isNaN(date.getTime())) return ts;
+            return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        }
+
+        function showError(msg) {
+            chatError.textContent = msg;
+            chatError.style.display = "block";
+        }
+
+        function clearError() {
+            chatError.textContent = "";
+            chatError.style.display = "none";
+        }
+
+        function buildMessageNode(msg) {
+            const row = document.createElement("div");
+            row.className = "msg-row " + (msg.sender === currentUser ? "sent" : "received");
+
+            const bubble = document.createElement("div");
+            bubble.className = "msg-bubble";
+
+            if (msg.image_data) {
+                const img = document.createElement("img");
+                img.className = "msg-image";
+                img.src = msg.image_data;
+                img.alt = "Sent image";
+                bubble.appendChild(img);
+            }
+
+            if (msg.audio_data) {
+                const audioWrap = document.createElement("div");
+                audioWrap.className = "audio-wrap";
+                const audio = document.createElement("audio");
+                audio.className = "msg-audio";
+                audio.controls = true;
+                audio.preload = "metadata";
+                audio.src = msg.audio_data;
+                audioWrap.appendChild(audio);
+                bubble.appendChild(audioWrap);
+            }
+
+            if (msg.content) {
+                const textEl = document.createElement("span");
+                textEl.textContent = msg.content;
+                bubble.appendChild(textEl);
+            }
+
+            const time = document.createElement("div");
+            time.className = "msg-time";
+            time.textContent = formatTimestamp(msg.created_at);
+
+            row.appendChild(bubble);
+            row.appendChild(time);
+            return row;
+        }
+
+        function appendNewMessages(messages, forceScroll = false) {
+            const wasNearBottom = (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight) < 80;
+            const emptyPlaceholder = document.getElementById("emptyChatMsg");
+
+            if (isFirstLoad && messages.length === 0) {
+                if (emptyPlaceholder) {
+                    emptyPlaceholder.textContent = `No messages with ${friendUsername} yet. Say hello!`;
+                }
+                isFirstLoad = false;
+                return;
+            }
+
+            let appendedCount = 0;
+            messages.forEach(msg => {
+                if (lastRenderedId !== null && msg.id <= lastRenderedId) {
+                    return;
+                }
+                if (emptyPlaceholder && emptyPlaceholder.parentNode === messagesEl) {
+                    messagesEl.removeChild(emptyPlaceholder);
+                }
+                messagesEl.appendChild(buildMessageNode(msg));
+                lastRenderedId = msg.id;
+                appendedCount += 1;
+            });
+
+            if (appendedCount > 0 && (isFirstLoad || forceScroll || wasNearBottom)) {
+                messagesEl.scrollTop = messagesEl.scrollHeight;
+            }
+            isFirstLoad = false;
+        }
+
+        async function fetchMessages(forceScroll = false) {
+            if (isFetching) return;
+            isFetching = true;
+            try {
+                const query = lastRenderedId !== null ? `?after_id=${encodeURIComponent(lastRenderedId)}` : "";
+                const res = await fetch(`/api/messages/${encodeURIComponent(friendUsername)}${query}`);
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    showError(errData.error || "Unable to load messages.");
+                    if (res.status === 403) {
+                        clearInterval(pollTimer);
+                        sendBtn.disabled = true;
+                        micBtn.disabled = true;
+                        messageInput.disabled = true;
+                    }
+                    return;
+                }
+                clearError();
+                const data = await res.json();
+                appendNewMessages(data.messages || [], forceScroll);
+            } catch (err) {
+                showError("Connection interrupted. Retrying...");
+            } finally {
+                isFetching = false;
+            }
+        }
+
+        function clearSelectedImage() {
+            selectedImageFile = null;
+            imageInput.value = "";
+            imagePreviewThumb.src = "";
+            imagePreviewName.textContent = "";
+            imagePreviewBar.style.display = "none";
+        }
+
+        imageInput.addEventListener("change", () => {
+            const file = imageInput.files[0];
+            if (!file) {
+                clearSelectedImage();
+                return;
+            }
+            const allowed = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+            if (!allowed.includes(file.type)) {
+                showError("Unsupported image format. Please choose PNG, JPG, WEBP, or GIF.");
+                clearSelectedImage();
+                return;
+            }
+            if (file.size > MAX_FILE_BYTES) {
+                showError("Image file must be 2MB or less.");
+                clearSelectedImage();
+                return;
+            }
+            clearError();
+            selectedImageFile = file;
+            imagePreviewName.textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                imagePreviewThumb.src = e.target.result;
+                imagePreviewBar.style.display = "flex";
+            };
+            reader.readAsDataURL(file);
+        });
+
+        clearImageBtn.addEventListener("click", clearSelectedImage);
+
+        async function sendPayload(formData, clearInputsOnSuccess = false) {
+            sendBtn.disabled = true;
+            try {
+                const res = await fetch(`/api/send_message/${encodeURIComponent(friendUsername)}`, {
+                    method: "POST",
+                    body: formData
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showError(data.error || "Failed to send message.");
+                    return false;
+                }
+                clearError();
+                if (clearInputsOnSuccess) {
+                    messageInput.value = "";
+                    charCount.textContent = "0 / 500";
+                    clearSelectedImage();
+                }
+                await fetchMessages(true);
+                return true;
+            } catch (err) {
+                showError("Failed to send message. Please try again.");
+                return false;
+            } finally {
+                sendBtn.disabled = false;
+            }
+        }
+
+        async function sendMessage() {
+            const content = messageInput.value.trim();
+            if (sendBtn.disabled) return;
+            if (!content && !selectedImageFile) return;
+            if (content.length > 500) {
+                showError("Message cannot exceed 500 characters.");
+                return;
+            }
+
+            const formData = new FormData();
+            if (content) formData.append("content", content);
+            if (selectedImageFile) formData.append("image", selectedImageFile);
+
+            await sendPayload(formData, true);
+            messageInput.focus();
+        }
+
+        function formatSec(sec) {
+            const s = Math.min(MAX_RECORD_SECONDS, Math.max(0, Math.floor(sec)));
+            return `00:${String(s).padStart(2, "0")}`;
+        }
+
+        function cleanupRecordingUI() {
+            isRecording = false;
+            micBtn.classList.remove("recording");
+            recordingBar.style.display = "none";
+            recordingTimer.textContent = "Recording voice note... 00:00 / 00:15";
+            if (recTimerInterval) {
+                clearInterval(recTimerInterval);
+                recTimerInterval = null;
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state === "recording") {
+                mediaRecorder.stop();
+            }
+            cleanupRecordingUI();
+        }
+
+        async function startRecording() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+                showError("Voice recording is not supported in this browser.");
+                return;
+            }
+            try {
+                clearError();
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const preferredTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
+                const chosenType = preferredTypes.find(t => MediaRecorder.isTypeSupported(t)) || "";
+                mediaRecorder = chosenType ? new MediaRecorder(mediaStream, { mimeType: chosenType }) : new MediaRecorder(mediaStream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) {
+                        audioChunks.push(e.data);
+                    }
+                };
+
+                mediaRecorder.onstop = async () => {
+                    if (mediaStream) {
+                        mediaStream.getTracks().forEach(track => track.stop());
+                        mediaStream = null;
+                    }
+                    const rawMime = (mediaRecorder && mediaRecorder.mimeType) || chosenType || "audio/webm";
+                    const baseMime = rawMime.split(";")[0].trim() || "audio/webm";
+                    const blob = new Blob(audioChunks, { type: baseMime });
+                    audioChunks = [];
+
+                    if (blob.size === 0) return;
+                    if (blob.size > MAX_FILE_BYTES) {
+                        showError("Voice note exceeds 2MB limit.");
+                        return;
+                    }
+
+                    const ext = baseMime.includes("ogg") ? ".ogg" : ".webm";
+                    const formData = new FormData();
+                    formData.append("audio", blob, `voice_note${ext}`);
+                    await sendPayload(formData, false);
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                recStartTime = Date.now();
+                micBtn.classList.add("recording");
+                recordingBar.style.display = "flex";
+                recordingTimer.textContent = "Recording voice note... 00:00 / 00:15";
+
+                recTimerInterval = setInterval(() => {
+                    const elapsed = (Date.now() - recStartTime) / 1000;
+                    recordingTimer.textContent = `Recording voice note... ${formatSec(elapsed)} / 00:15`;
+                    if (elapsed >= MAX_RECORD_SECONDS) {
+                        stopRecording();
+                    }
+                }, 250);
+            } catch (err) {
+                cleanupRecordingUI();
+                if (mediaStream) {
+                    mediaStream.getTracks().forEach(track => track.stop());
+                    mediaStream = null;
+                }
+                showError("Microphone access denied or unavailable.");
+            }
+        }
+
+        micBtn.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            if (micBtn.disabled) return;
+            if (isRecording) {
+                ignoreNextPointerUp = true;
+                stopRecording();
+                return;
+            }
+            ignoreNextPointerUp = false;
+            pressStartedAt = Date.now();
+            startRecording();
+        });
+
+        window.addEventListener("pointerup", () => {
+            if (ignoreNextPointerUp) {
+                ignoreNextPointerUp = false;
+                pressStartedAt = null;
+                return;
+            }
+            if (isRecording && pressStartedAt !== null && (Date.now() - pressStartedAt) > 350) {
+                stopRecording();
+            }
+            pressStartedAt = null;
+        });
+
+        messageInput.addEventListener("input", () => {
+            charCount.textContent = `${messageInput.value.length} / 500`;
+        });
+
+        messageInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        chatForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            sendMessage();
+        });
+
+        fetchMessages(true);
+        pollTimer = setInterval(() => fetchMessages(false), 2500);
+    </script>
+    <script src="/static/notifications.js"></script>
+
+</body>
+</html>

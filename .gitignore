@@ -1,0 +1,8 @@
+﻿users.db
+.env
+__pycache__/
+Grid - Factory Game/
+private_games/
+dist/
+build/
+*.spec

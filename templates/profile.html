@@ -1,0 +1,154 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Forge | {{ display_username }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0e12; color: #c5c6c7; min-height: 100vh; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 8%; background-color: #161920; border-bottom: 2px solid #00ffcc; }
+        .logo { font-size: 1.5rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; letter-spacing: 3px; text-decoration: none; }
+        .nav-links a { color: #c5c6c7; text-decoration: none; margin-left: 20px; font-size: 0.95rem; }
+        .nav-links a:hover { color: #00ffcc; }
+        .container { max-width: 700px; margin: 50px auto; padding: 0 20px; }
+        .profile-header { position: relative; background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; }
+        .profile-info { display: flex; align-items: center; gap: 20px; }
+        .avatar-placeholder { width: 76px; height: 76px; border-radius: 50%; background-color: #0d0e12; border: 2px solid #00ffcc; display: flex; align-items: center; justify-content: center; font-size: 1.9rem; font-weight: bold; color: #00ffcc; text-transform: uppercase; overflow: hidden; }
+        .avatar-placeholder.avatar-neutral { border-color: #242936; color: #64748b; }
+        .avatar-placeholder img { width: 100%; height: 100%; object-fit: cover; }
+        .profile-name h1 { color: #ffffff; font-size: 1.8rem; }
+        .profile-name p { color: #94a3b8; font-size: 0.9rem; }
+        .gear-btn { position: absolute; top: 18px; right: 20px; color: #94a3b8; text-decoration: none; font-size: 1.5rem; line-height: 1; padding: 6px; border-radius: 8px; transition: color 0.2s ease, transform 0.3s ease; }
+        .gear-btn:hover { color: #00ffcc; transform: rotate(45deg); }
+        .profile-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .btn-friend { padding: 12px 22px; border-radius: 8px; font-weight: bold; cursor: pointer; border: 2px solid #00ffcc; font-size: 0.95rem; text-decoration: none; display: inline-block; transition: all 0.2s ease; }
+        .btn-add { background-color: #00ffcc; color: #0d0e12; }
+        .btn-add:hover { background-color: #00e6b8; }
+        .btn-remove { background-color: transparent; color: #00ffcc; }
+        .btn-remove:hover { background-color: rgba(255, 75, 75, 0.15); border-color: #ff4b4b; color: #ff4b4b; }
+        .btn-block { background-color: transparent; color: #ff4b4b; border-color: #ff4b4b; }
+        .btn-block:hover { background-color: rgba(255, 75, 75, 0.15); }
+        .card { background-color: #161920; border: 1px solid #242936; border-radius: 12px; padding: 30px; }
+        h2 { color: #ffffff; margin-bottom: 20px; font-size: 1.3rem; border-bottom: 1px solid #242936; padding-bottom: 10px; }
+        .game-badge { display: flex; justify-content: space-between; align-items: center; padding: 15px; background-color: #0d0e12; border: 1px solid #242936; border-radius: 8px; margin-bottom: 10px; }
+        .game-badge span:first-child { color: #ffffff; font-weight: bold; }
+        .status-owned { color: #00ffcc; font-size: 0.85rem; font-weight: bold; }
+
+        @media (max-width: 768px) {
+            nav { flex-direction: column; align-items: center; padding: 16px 15px; gap: 12px; }
+            .nav-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; }
+            .nav-links a { margin-left: 0; padding: 8px 12px; min-height: 40px; display: inline-flex; align-items: center; }
+            .container { width: 100%; margin: 28px auto; padding: 0 15px; }
+            .profile-header { flex-direction: column; align-items: flex-start; gap: 18px; padding: 24px 18px; }
+            .profile-info { width: 100%; padding-right: 44px; gap: 14px; }
+            .gear-btn { top: 14px; right: 14px; min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+            .profile-actions { width: 100%; gap: 10px; }
+        }
+
+        @media (max-width: 480px) {
+            .avatar-placeholder { width: 62px; height: 62px; font-size: 1.5rem; flex-shrink: 0; }
+            .profile-name h1 { font-size: 1.45rem; word-break: break-word; }
+            .profile-actions { flex-direction: column; align-items: stretch; }
+            .profile-actions form, .profile-actions a.btn-friend { width: 100%; }
+            .profile-actions .btn-friend { width: 100%; text-align: center; min-height: 44px; }
+            .card { padding: 20px 15px; }
+            .game-badge { flex-direction: column; align-items: flex-start; gap: 6px; }
+        }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="logo">Matrix Forge</a>
+        <div class="nav-links">
+            <a href="/">Store</a>
+            <a href="/library">Library</a>
+            <a href="/friends" id="friendsNavLink">Friends{% if unread_total and unread_total > 0 %}<span id="navUnreadBadge" style="background-color: #00ffcc; color: #0d0e12; font-weight: bold; border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; margin-left: 6px; box-shadow: 0 0 8px rgba(0, 255, 204, 0.45);">{{ unread_total }}</span>{% endif %}</a>
+            <a href="/logout">Log Out</a>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div class="profile-header">
+            <div class="profile-info">
+                <div class="avatar-placeholder {% if is_unavailable %}avatar-neutral{% endif %}">
+                    {% if is_unavailable %}
+                        ?
+                    {% elif pfp_data %}
+                        <img src="{{ pfp_data }}" alt="{{ display_username }}">
+                    {% else %}
+                        {{ display_username[0] }}
+                    {% endif %}
+                </div>
+                <div class="profile-name">
+                    <h1>{{ display_username }}</h1>
+                    {% if is_unavailable %}
+                        <p>{% if stale_friend %}This account no longer exists. Click Confirm to remove from your friends list.{% else %}This profile is unavailable.{% endif %}</p>
+                    {% else %}
+                        <p>Matrix Forge Operator</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if is_unavailable %}
+                {% if stale_friend %}
+                    <div class="profile-actions">
+                        <form action="/remove_stale_friend/{{ target_username }}" method="POST">
+                            <button type="submit" class="btn-friend btn-add">Confirm</button>
+                        </form>
+                    </div>
+                {% endif %}
+            {% elif username == target_username %}
+                <!-- Settings Gear shown ONLY on your own profile -->
+                <a href="/edit_profile" class="gear-btn" title="Edit Profile">&#9881;</a>
+            {% else %}
+                <div class="profile-actions">
+                    {% if not i_blocked_target and friend_status == 'accepted' %}
+                        <a href="/chat/{{ target_username }}" class="btn-friend btn-add">Message</a>
+                    {% endif %}
+                    {% if not i_blocked_target %}
+                        <form action="/toggle_friend/{{ target_username }}" method="POST">
+                            {% if friend_status == 'accepted' %}
+                                <button type="submit" class="btn-friend btn-remove">Unfriend</button>
+                            {% elif friend_status == 'sent' %}
+                                <button type="submit" class="btn-friend btn-remove" title="Click to cancel request">Pending</button>
+                            {% elif friend_status == 'received' %}
+                                <button type="submit" class="btn-friend btn-add">Accept Friend Request</button>
+                            {% else %}
+                                <button type="submit" class="btn-friend btn-add">+ Add Friend</button>
+                            {% endif %}
+                        </form>
+                    {% endif %}
+                    <form action="/toggle_block/{{ target_username }}" method="POST">
+                        {% if i_blocked_target %}
+                            <button type="submit" class="btn-friend btn-block">Unblock</button>
+                        {% else %}
+                            <button type="submit" class="btn-friend btn-block">Block</button>
+                        {% endif %}
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+
+        {% if not is_unavailable %}
+        <div class="card">
+            <h2>Owned Games ({{ owned_games|length }})</h2>
+            {% if owned_games %}
+                {% for game in owned_games %}
+                    <div class="game-badge">
+                        <span>{{ game.title }}</span>
+                        <span class="status-owned">FULL LICENSE</span>
+                    </div>
+                {% endfor %}
+            {% else %}
+                <p style="color: #94a3b8; font-size: 0.95rem;">No paid games in library yet.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </main>
+
+    <script src="/static/notifications.js"></script>
+</body>
+</html>
