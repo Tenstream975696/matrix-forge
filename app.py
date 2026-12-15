@@ -41,10 +41,12 @@ def init_db():
                 email TEXT UNIQUE NOT NULL,
                 password TEXT NOT NULL,
                 has_paid INTEGER DEFAULT 0,
-                pfp_data TEXT
+                pfp_data TEXT,
+                recovery_pin TEXT
             )
         """)
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pfp_data TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_pin TEXT")
         c.execute("""
             CREATE TABLE IF NOT EXISTS friends (
                 id SERIAL PRIMARY KEY,
@@ -97,9 +99,14 @@ def init_db():
                 email TEXT UNIQUE NOT NULL,
                 password TEXT NOT NULL,
                 has_paid INTEGER DEFAULT 0,
-                pfp_data TEXT
+                pfp_data TEXT,
+                recovery_pin TEXT
             )
         """)
+        c.execute("PRAGMA table_info(users)")
+        user_cols = {row[1] for row in c.fetchall()}
+        if "recovery_pin" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN recovery_pin TEXT")
         c.execute("""
             CREATE TABLE IF NOT EXISTS friends (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -214,7 +221,8 @@ def signup_page():
 
 @app.route("/login.html", methods=["GET"])
 def login_page():
-    return render_template("login.html")
+    success = "Password updated successfully! You can now log in." if request.args.get("reset") == "success" else None
+    return render_template("login.html", success=success)
 
 @app.route("/logout")
 def logout():
@@ -226,9 +234,15 @@ def register():
     username = request.form["username"].strip()
     email = request.form["email"].strip().lower()
     hashed_pw = generate_password_hash(request.form["password"])
+    recovery_pin = request.form.get("recovery_pin", "").strip()
 
     if len(username) > 15:
         return "Username must be 15 characters or less! Go back and shorten it."
+
+    if not (recovery_pin.isdigit() and 4 <= len(recovery_pin) <= 6):
+        return "Recovery PIN must be 4 to 6 digits! Go back and try again."
+
+    hashed_pin = generate_password_hash(recovery_pin)
 
     conn = get_db_connection()
     c = conn.cursor()
@@ -246,7 +260,10 @@ def register():
         conn.close()
         return "That username is already taken! Go back and choose another."
 
-    c.execute(f"INSERT INTO users (username, email, password) VALUES ({p}, {p}, {p})", (username, email, hashed_pw))
+    c.execute(
+        f"INSERT INTO users (username, email, password, recovery_pin) VALUES ({p}, {p}, {p}, {p})",
+        (username, email, hashed_pw, hashed_pin)
+    )
     conn.commit()
     conn.close()
     
@@ -256,13 +273,13 @@ def register():
 
 @app.route("/login", methods=["POST"])
 def login():
-    email = request.form["email"].strip()
+    email = request.form["email"].strip().lower()
     password = request.form["password"]
 
     conn = get_db_connection()
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
-    c.execute(f"SELECT username, password FROM users WHERE email = {p}", (email,))
+    c.execute(f"SELECT username, password FROM users WHERE LOWER(email) = {p}", (email,))
     user = c.fetchone()
     conn.close()
 
@@ -271,6 +288,34 @@ def login():
         session["email"] = email
         return redirect(url_for("home"))
     return "Invalid email or password! Go back and try again."
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        recovery_pin = request.form.get("recovery_pin", "").strip()
+        new_password = request.form.get("new_password", "")
+
+        if not email or not recovery_pin or not new_password:
+            return render_template("reset_password.html", error="All fields are required.")
+
+        conn = get_db_connection()
+        c = conn.cursor()
+        p = "%s" if DATABASE_URL else "?"
+        c.execute(f"SELECT id, recovery_pin FROM users WHERE LOWER(email) = {p}", (email,))
+        user = c.fetchone()
+
+        if user and user[1] and check_password_hash(user[1], recovery_pin):
+            new_hashed_pw = generate_password_hash(new_password)
+            c.execute(f"UPDATE users SET password = {p} WHERE id = {p}", (new_hashed_pw, user[0]))
+            conn.commit()
+            conn.close()
+            return redirect(url_for("login_page", reset="success"))
+
+        conn.close()
+        return render_template("reset_password.html", error="Invalid email address or recovery PIN.")
+
+    return render_template("reset_password.html", error=None)
 
 @app.route("/checkout")
 def checkout():
