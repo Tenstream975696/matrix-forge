@@ -869,6 +869,10 @@ def request_entity_too_large(error):
         return jsonify({"error": "Uploaded media exceeds the maximum allowed size."}), 413
     return "Uploaded file is too large.", 413
 
+@app.route("/api/grid_version")
+def api_grid_version():
+    return jsonify({"latest_version": "1.0.3"})
+
 if __name__ == "__main__":
     app.run(debug=False)
  
