@@ -871,7 +871,7 @@ def request_entity_too_large(error):
 
 @app.route("/api/grid_version")
 def api_grid_version():
-    return jsonify({"latest_version": "1.0.3"})
+    return jsonify({"latest_version": "1.0.4"})
 
 if __name__ == "__main__":
     app.run(debug=False)
