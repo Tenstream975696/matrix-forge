@@ -521,7 +521,7 @@ def create_checkout_session(game_id):
     game = GAME_CATALOG[game_id]
     base_url = request.host_url.rstrip("/")
     checkout_session = stripe.checkout.Session.create(
-        payment_method_types=["card"],
+        
         mode="payment",
         line_items=[
             {
