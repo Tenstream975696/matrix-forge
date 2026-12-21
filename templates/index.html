@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Matrix Forge | GRID - The Factory Game</title>
+    <meta name="theme-color" content="#00E676">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" type="image/png" href="/static/Images/icon-192.png">
+    <title>Matrix Forge | Indie Game Store</title>
     <style>
         /* Reset and Core Styling */
         * {
@@ -235,6 +238,24 @@
             margin-right: 0;
         }
 
+        .btn-download-app {
+            background: #00E676;
+            color: #000000 !important;
+            font-weight: 800;
+            padding: 8px 16px;
+            border-radius: 8px;
+            text-decoration: none;
+            margin-right: 16px;
+            display: inline-flex;
+            align-items: center;
+            transition: transform 0.1s ease, filter 0.2s ease;
+        }
+
+        .btn-download-app:hover {
+            filter: brightness(1.08);
+            color: #000000 !important;
+        }
+
         /* Responsive Mobile & Tablet Rules */
         @media (max-width: 768px) {
             nav {
@@ -331,6 +352,7 @@
     <nav>
         <a href="/" class="logo">Matrix Forge</a>
         <div class="nav-links">
+            <a href="/static/downloads/MatrixForgeLauncher.zip" class="btn-download-app" download>Download app</a>
             {% if username %}
                 <a href="/library">Library</a>
                 <a href="/friends" id="friendsNavLink">Friends{% if unread_total and unread_total > 0 %}<span id="navUnreadBadge" style="background-color: #00ffcc; color: #0d0e12; font-weight: bold; border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; margin-left: 6px; box-shadow: 0 0 8px rgba(0, 255, 204, 0.45);">{{ unread_total }}</span>{% endif %}</a>
@@ -352,8 +374,8 @@
             
             <!-- GRID Card Component -->
             <article class="game-card">
-                <div class="game-media">
-                    [ SHOWCASE: INPUT FACTORY LAYOUT GIF / SCREENSHOT ]
+                <div class="game-media" style="padding: 0; overflow: hidden;">
+                    <img src="/static/Images/grid_banner.jpg" alt="GRID - The Factory Game Gameplay" style="width: 100%; height: 100%; object-fit: cover; display: block;">
                 </div>
                 
                 <div class="game-info">
@@ -362,7 +384,32 @@
                     
                     <div class="btn-group">
                         <a href="/static/downloads/grid_demo.zip" class="btn btn-demo" download>Play Demo Free</a>
-                        <a href="/checkout" class="btn btn-buy">Full Game (£2.99)</a>
+                        {% if owned_game_ids and 'grid' in owned_game_ids %}
+                            <a href="/download/full/grid" class="btn btn-buy">Download Full Game</a>
+                        {% else %}
+                            <a href="/create-checkout-session/grid" class="btn btn-buy">Buy Full Game (£2.99)</a>
+                        {% endif %}
+                    </div>
+                </div>
+            </article>
+            
+            <!-- Neon Harbor (Grayson's Game) Card Component -->
+            <article class="game-card">
+                <div class="game-media" style="padding: 0; overflow: hidden; background: linear-gradient(135deg, #0a182f 0%, #102a4e 55%, #063b3f 100%); color: #00E676; font-size: 1.5rem; font-weight: 800; letter-spacing: 3px;">
+                    NEON HARBOR
+                </div>
+                
+                <div class="game-info">
+                    <h3 class="game-title">Neon Harbor</h3>
+                    <p class="game-desc">Tear through a sprawling neon-lit open city in top-down high-speed chases, carjacks, and harbor shootouts. Hit the garage for upgrades, pop nitro, and outrun the heat.</p>
+                    
+                    <div class="btn-group">
+                        <a href="/static/downloads/neon_harbor_demo.zip" class="btn btn-demo" download>Play Demo Free</a>
+                        {% if owned_game_ids and 'neon_harbor' in owned_game_ids %}
+                            <a href="/download/full/neon_harbor" class="btn btn-buy">Download Full Game</a>
+                        {% else %}
+                            <a href="/create-checkout-session/neon_harbor" class="btn btn-buy">Buy Full Game (£2.99)</a>
+                        {% endif %}
                     </div>
                 </div>
             </article>
@@ -375,6 +422,11 @@
         <p>&copy; 2026 MATRIX FORGE STUDIOS. HARDWARE LEVEL OPTIMISATION. ALL RIGHTS RESERVED.</p>
     </footer>
 
+    <script>
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("/sw.js").catch(() => {});
+        }
+    </script>
     {% if username %}
     <script src="/static/notifications.js"></script>
     {% endif %}

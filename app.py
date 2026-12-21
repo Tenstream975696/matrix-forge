@@ -1,13 +1,38 @@
 import os
+import json
 import base64
+import random
+import smtplib
 import sqlite3
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 import psycopg2
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+try:
+    import stripe
+except ImportError:
+    stripe = None
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.secret_key = "matrix_forge_super_secret_key"
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "matrix_forge_super_secret_key")
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 5MB max request size (per-file 2MB enforced in routes)
+
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY")
+STRIPE_PUBLISHABLE_KEY = os.environ.get("STRIPE_PUBLISHABLE_KEY")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET")
+SALE_WEBHOOK_URL = os.environ.get("SALE_WEBHOOK_URL")
+MAIL_USERNAME = os.environ.get("MAIL_USERNAME", "matrixforge1@gmail.com")
+MAIL_PASSWORD = os.environ.get("MAIL_PASSWORD")
+
+if stripe and STRIPE_SECRET_KEY:
+    stripe.api_key = STRIPE_SECRET_KEY
 
 MAX_MEDIA_BYTES = 2 * 1024 * 1024
 ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
@@ -21,7 +46,18 @@ GAME_CATALOG = {
         "short_code": "GRID // 2D",
         "title": "GRID - The Factory Game",
         "description": "A highly-optimized 2D logistical automation engine. Structure complex pipeline arrays and manage resource throughput loops.",
-        "download_url": "/download/grid"
+        "price_pence": 299,
+        "download_url": "/download/full/grid",
+        "demo_url": "/static/downloads/grid_demo.zip"
+    },
+    "neon_harbor": {
+        "slug": "neon_harbor",
+        "short_code": "NEON // CITY",
+        "title": "Neon Harbor",
+        "description": "Tear through a sprawling neon-lit open city in top-down high-speed chases, carjacks, and harbor shootouts. Hit the garage for upgrades, pop nitro, and outrun the heat.",
+        "price_pence": 299,
+        "download_url": "/download/full/neon_harbor",
+        "demo_url": "/static/downloads/neon_harbor_demo.zip"
     }
 }
 
@@ -47,6 +83,15 @@ def init_db():
         """)
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pfp_data TEXT")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_pin TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS owned_games TEXT DEFAULT ''")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_otps (
+                id SERIAL PRIMARY KEY,
+                email TEXT NOT NULL,
+                otp_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )
+        """)
         c.execute("""
             CREATE TABLE IF NOT EXISTS friends (
                 id SERIAL PRIMARY KEY,
@@ -107,6 +152,16 @@ def init_db():
         user_cols = {row[1] for row in c.fetchall()}
         if "recovery_pin" not in user_cols:
             c.execute("ALTER TABLE users ADD COLUMN recovery_pin TEXT")
+        if "owned_games" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN owned_games TEXT DEFAULT ''")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_otps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                otp_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )
+        """)
         c.execute("""
             CREATE TABLE IF NOT EXISTS friends (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -203,13 +258,95 @@ def get_user_games(target_username):
     c = conn.cursor()
     p = "%s" if DATABASE_URL else "?"
     c.execute(f"SELECT game_slug FROM user_games WHERE username = {p}", (target_username,))
-    slugs = [row[0] for row in c.fetchall()]
+    slugs = {row[0] for row in c.fetchall()}
+    c.execute(f"SELECT owned_games FROM users WHERE username = {p}", (target_username,))
+    row = c.fetchone()
+    if row and row[0]:
+        for item in row[0].split(","):
+            s = item.strip()
+            if s:
+                slugs.add(s)
     conn.close()
-    return [GAME_CATALOG[s] for s in slugs if s in GAME_CATALOG]
+    return [GAME_CATALOG[s] for s in sorted(slugs) if s in GAME_CATALOG]
+
+
+def unlock_game_for_user(username, game_slug):
+    if game_slug not in GAME_CATALOG or not username:
+        return
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+    if DATABASE_URL:
+        c.execute(
+            "INSERT INTO user_games (username, game_slug) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (username, game_slug)
+        )
+    else:
+        c.execute(
+            "INSERT OR IGNORE INTO user_games (username, game_slug) VALUES (?, ?)",
+            (username, game_slug)
+        )
+    c.execute(f"SELECT owned_games FROM users WHERE username = {p}", (username,))
+    row = c.fetchone()
+    existing = {x.strip() for x in (row[0] or "").split(",") if x.strip()} if row else set()
+    existing.add(game_slug)
+    updated_csv = ",".join(sorted(existing))
+    c.execute(f"UPDATE users SET owned_games = {p}, has_paid = 1 WHERE username = {p}", (updated_csv, username))
+    conn.commit()
+    conn.close()
+
+
+def notify_sale_webhook(username, game_slug, amount_text="£2.99"):
+    if not SALE_WEBHOOK_URL:
+        return
+    payload = json.dumps({
+        "content": f"New Matrix Forge sale! **{username}** purchased **{game_slug}** ({amount_text})."
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        SALE_WEBHOOK_URL,
+        data=payload,
+        headers={"Content-Type": "application/json", "User-Agent": "MatrixForge/1.0"},
+        method="POST",
+    )
+    try:
+        urllib.request.urlopen(req, timeout=5)
+    except Exception:
+        pass
+
+
+def send_otp_email(to_email, otp_code):
+    if not MAIL_PASSWORD:
+        print(f"[Matrix Forge OTP] SMTP password not set. OTP for {to_email}: {otp_code}")
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = "Matrix Forge Password Reset Code"
+    msg["From"] = MAIL_USERNAME
+    msg["To"] = to_email
+    msg.set_content(
+        f"Your Matrix Forge 6-digit password reset code is: {otp_code}\n\n"
+        "This code expires in 10 minutes. If you did not request a reset, ignore this email."
+    )
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as smtp:
+        smtp.login(MAIL_USERNAME, MAIL_PASSWORD)
+        smtp.send_message(msg)
+    return True
+
+
+@app.route("/manifest.json")
+def pwa_manifest():
+    return send_from_directory("static", "manifest.json", mimetype="application/manifest+json")
+
+
+@app.route("/sw.js")
+def pwa_sw():
+    return send_from_directory("static", "sw.js", mimetype="application/javascript")
+
 
 @app.route("/")
 def home():
-    return render_template("index.html", username=session.get("username"))
+    username = session.get("username")
+    owned_ids = [g["slug"] for g in get_user_games(username)] if username else []
+    return render_template("index.html", username=username, owned_game_ids=owned_ids)
 
 @app.route("/index.html")
 def index_redirect():
@@ -234,15 +371,9 @@ def register():
     username = request.form["username"].strip()
     email = request.form["email"].strip().lower()
     hashed_pw = generate_password_hash(request.form["password"])
-    recovery_pin = request.form.get("recovery_pin", "").strip()
 
     if len(username) > 15:
         return "Username must be 15 characters or less! Go back and shorten it."
-
-    if not (recovery_pin.isdigit() and 4 <= len(recovery_pin) <= 6):
-        return "Recovery PIN must be 4 to 6 digits! Go back and try again."
-
-    hashed_pin = generate_password_hash(recovery_pin)
 
     conn = get_db_connection()
     c = conn.cursor()
@@ -261,12 +392,12 @@ def register():
         return "That username is already taken! Go back and choose another."
 
     c.execute(
-        f"INSERT INTO users (username, email, password, recovery_pin) VALUES ({p}, {p}, {p}, {p})",
-        (username, email, hashed_pw, hashed_pin)
+        f"INSERT INTO users (username, email, password, owned_games) VALUES ({p}, {p}, {p}, {p})",
+        (username, email, hashed_pw, "")
     )
     conn.commit()
     conn.close()
-    
+
     session["username"] = username
     session["email"] = email
     return redirect(url_for("home"))
@@ -292,36 +423,188 @@ def login():
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
     if request.method == "POST":
+        action = request.form.get("action", "request").strip()
         email = request.form.get("email", "").strip().lower()
-        recovery_pin = request.form.get("recovery_pin", "").strip()
-        new_password = request.form.get("new_password", "")
 
-        if not email or not recovery_pin or not new_password:
-            return render_template("reset_password.html", error="All fields are required.")
+        if not email:
+            return render_template("reset_password.html", error="Please enter your email address.", step="request", email="")
 
         conn = get_db_connection()
         c = conn.cursor()
         p = "%s" if DATABASE_URL else "?"
-        c.execute(f"SELECT id, recovery_pin FROM users WHERE LOWER(email) = {p}", (email,))
-        user = c.fetchone()
 
-        if user and user[1] and check_password_hash(user[1], recovery_pin):
-            new_hashed_pw = generate_password_hash(new_password)
-            c.execute(f"UPDATE users SET password = {p} WHERE id = {p}", (new_hashed_pw, user[0]))
+        if action == "request":
+            c.execute(f"SELECT id FROM users WHERE LOWER(email) = {p}", (email,))
+            user = c.fetchone()
+            if user:
+                otp_code = f"{random.randint(0, 999999):06d}"
+                otp_hash = generate_password_hash(otp_code)
+                expires_at = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+                c.execute(f"DELETE FROM password_reset_otps WHERE LOWER(email) = {p}", (email,))
+                c.execute(
+                    f"INSERT INTO password_reset_otps (email, otp_hash, expires_at) VALUES ({p}, {p}, {p})",
+                    (email, otp_hash, expires_at)
+                )
+                conn.commit()
+                try:
+                    send_otp_email(email, otp_code)
+                except Exception:
+                    pass
+            conn.close()
+            return render_template(
+                "reset_password.html",
+                error=None,
+                info="If that email is registered, a 6-digit verification code has been sent (expires in 10 minutes).",
+                step="verify",
+                email=email,
+            )
+
+        otp_code = request.form.get("otp_code", "").strip()
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if not otp_code or not new_password or not confirm_password:
+            conn.close()
+            return render_template("reset_password.html", error="All fields are required.", step="verify", email=email)
+        if new_password != confirm_password:
+            conn.close()
+            return render_template("reset_password.html", error="Passwords do not match.", step="verify", email=email)
+
+        c.execute(f"SELECT id, otp_hash, expires_at FROM password_reset_otps WHERE LOWER(email) = {p} ORDER BY id DESC LIMIT 1", (email,))
+        otp_row = c.fetchone()
+        if not otp_row:
+            conn.close()
+            return render_template("reset_password.html", error="No active reset code found. Request a new code.", step="request", email=email)
+
+        try:
+            expires_dt = datetime.fromisoformat(otp_row[2])
+            if expires_dt.tzinfo is None:
+                expires_dt = expires_dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            expires_dt = datetime.min.replace(tzinfo=timezone.utc)
+
+        if datetime.now(timezone.utc) > expires_dt:
+            c.execute(f"DELETE FROM password_reset_otps WHERE LOWER(email) = {p}", (email,))
             conn.commit()
             conn.close()
-            return redirect(url_for("login_page", reset="success"))
+            return render_template("reset_password.html", error="Code expired. Please request a new 6-digit code.", step="request", email=email)
 
+        if not check_password_hash(otp_row[1], otp_code):
+            conn.close()
+            return render_template("reset_password.html", error="Invalid 6-digit verification code.", step="verify", email=email)
+
+        new_hashed_pw = generate_password_hash(new_password)
+        c.execute(f"UPDATE users SET password = {p} WHERE LOWER(email) = {p}", (new_hashed_pw, email))
+        c.execute(f"DELETE FROM password_reset_otps WHERE LOWER(email) = {p}", (email,))
+        conn.commit()
         conn.close()
-        return render_template("reset_password.html", error="Invalid email address or recovery PIN.")
+        return redirect(url_for("login_page", reset="success"))
 
-    return render_template("reset_password.html", error=None)
+    return render_template("reset_password.html", error=None, info=None, step="request", email="")
 
 @app.route("/checkout")
 def checkout():
     if "username" not in session:
         return redirect(url_for("signup_page"))
-    return render_template("checkout.html", username=session["username"])
+    return redirect(url_for("create_checkout_session", game_id="grid"))
+
+
+@app.route("/create-checkout-session/<game_id>", methods=["GET", "POST"])
+def create_checkout_session(game_id):
+    if "username" not in session:
+        return redirect(url_for("login_page"))
+    if game_id not in GAME_CATALOG:
+        return "Game not found.", 404
+    if not stripe or not STRIPE_SECRET_KEY:
+        return "Stripe is not configured on this server.", 500
+
+    game = GAME_CATALOG[game_id]
+    base_url = request.host_url.rstrip("/")
+    checkout_session = stripe.checkout.Session.create(
+        payment_method_types=["card"],
+        mode="payment",
+        line_items=[
+            {
+                "price_data": {
+                    "currency": "gbp",
+                    "product_data": {"name": f"{game['title']} (Full Version)"},
+                    "unit_amount": game["price_pence"],
+                },
+                "quantity": 1,
+            }
+        ],
+        metadata={
+            "username": session["username"],
+            "game_id": game_id,
+        },
+        success_url=f"{base_url}/success?session_id={{CHECKOUT_SESSION_ID}}",
+        cancel_url=f"{base_url}/",
+    )
+    return redirect(checkout_session.url, code=303)
+
+
+@app.route("/success")
+def checkout_success():
+    session_id = request.args.get("session_id", "").strip()
+    if session_id and stripe and STRIPE_SECRET_KEY:
+        try:
+            cs = stripe.checkout.Session.retrieve(session_id)
+            if cs.payment_status == "paid":
+                meta = cs.metadata or {}
+                buyer = meta.get("username") or session.get("username")
+                game_id = meta.get("game_id", "grid")
+                if buyer and game_id in GAME_CATALOG:
+                    unlock_game_for_user(buyer, game_id)
+        except Exception:
+            pass
+    return redirect(url_for("library_page"))
+
+
+@app.route("/webhook", methods=["POST"])
+def stripe_webhook():
+    payload = request.get_data()
+    sig_header = request.headers.get("Stripe-Signature", "")
+    event = None
+
+    if stripe and STRIPE_WEBHOOK_SECRET:
+        try:
+            event = stripe.Webhook.construct_event(payload, sig_header, STRIPE_WEBHOOK_SECRET)
+        except Exception:
+            return jsonify({"error": "Invalid webhook signature"}), 400
+    else:
+        try:
+            event = json.loads(payload.decode("utf-8"))
+        except Exception:
+            return jsonify({"error": "Invalid payload"}), 400
+
+    event_type = event.get("type") if isinstance(event, dict) else getattr(event, "type", None)
+    if event_type == "checkout.session.completed":
+        obj = event["data"]["object"] if isinstance(event, dict) else event.data.object
+        meta = obj.get("metadata") or {} if isinstance(obj, dict) else (getattr(obj, "metadata", None) or {})
+        buyer = meta.get("username")
+        game_id = meta.get("game_id", "grid")
+        if buyer and game_id in GAME_CATALOG:
+            unlock_game_for_user(buyer, game_id)
+            notify_sale_webhook(buyer, GAME_CATALOG[game_id]["title"])
+
+    return jsonify({"received": True}), 200
+
+
+@app.route("/api/launcher/login", methods=["POST"])
+def api_launcher_login():
+    data = request.get_json(silent=True) or request.form
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    conn = get_db_connection()
+    c = conn.cursor()
+    p = "%s" if DATABASE_URL else "?"
+    c.execute(f"SELECT username, password FROM users WHERE LOWER(email) = {p}", (email,))
+    user = c.fetchone()
+    conn.close()
+    if user and check_password_hash(user[1], password):
+        owned = [g["slug"] for g in get_user_games(user[0])]
+        return jsonify({"ok": True, "username": user[0], "owned_games": owned})
+    return jsonify({"ok": False, "error": "Invalid email or password."}), 401
 
 # --- GAMES LIBRARY & PROTECTED DOWNLOAD ---
 
@@ -334,20 +617,21 @@ def library_page():
     owned = get_user_games(current_user)
     return render_template("library.html", username=current_user, owned_games=owned)
 
-@app.route("/download/<game_slug>")
-def download_game(game_slug):
+@app.route("/download/full/<game_id>")
+@app.route("/download/<game_id>")
+def download_game(game_id):
     if "username" not in session:
         return redirect(url_for("login_page"))
 
     owned_slugs = [g["slug"] for g in get_user_games(session["username"])]
-    if game_slug not in owned_slugs:
-        return redirect(url_for("checkout"))
+    if game_id not in owned_slugs:
+        return redirect(url_for("create_checkout_session", game_id=game_id))
 
-    file_path = os.path.join("private_games", f"{game_slug}_full.zip")
+    file_path = os.path.join("private_games", f"{game_id}_full.zip")
     if not os.path.exists(file_path):
         return "Full build archive is currently in development! Check back soon."
 
-    return send_from_directory("private_games", f"{game_slug}_full.zip", as_attachment=True)
+    return send_from_directory("private_games", f"{game_id}_full.zip", as_attachment=True)
 
 # --- FRIENDS & PROFILE ROUTES ---
 
@@ -871,6 +1155,10 @@ def request_entity_too_large(error):
 
 @app.route("/api/grid_version")
 def api_grid_version():
+    return jsonify({"latest_version": "1.0.4"})
+
+@app.route("/api/neon_harbor_version")
+def api_neon_harbor_version():
     return jsonify({"latest_version": "1.0.0"})
 
 if __name__ == "__main__":

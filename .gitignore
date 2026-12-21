@@ -1,8 +1,26 @@
-﻿users.db
+﻿# Databases & User Data
+users.db
+*.db
+*.sqlite
+*.sqlite3
+instance/
+
+# Secret API Keys & Environment Files
 .env
+*.pem
+*.key
+
+# Python Caches & Build Artifacts
 __pycache__/
-Grid - Factory Game/
-private_games/
+*.pyc
 dist/
 build/
 *.spec
+.vscode/
+grid_demo/
+
+# Local Source Projects & Private Games
+Grid - Factory Game/
+private_games/
+AI companion/
+Fly - Maze Survival/
